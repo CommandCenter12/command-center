@@ -1018,6 +1018,7 @@ function renderPrinterStats() {
   const label = { printing: 'Printing', building: 'Printing', paused: 'Paused', idle: 'Idle', ready: 'Idle', completed: 'Finished', cancel_build: 'Cancelled', cancelled: 'Cancelled', error: 'Error' }[st] || (known ? st.charAt(0).toUpperCase() + st.slice(1) : null);
   // Materials only, no duplicates: "PETG, PLA"
   const mats = p.filament ? [...new Set(String(p.filament).split(/[,/;+]/).map(x => x.trim().toUpperCase()).filter(Boolean))].join(', ') : null;
+  const keep = [...document.querySelectorAll('#printer-body .scroll-x')].map(e => e.scrollLeft);   // re-render every 15 s keeps your scroll spot
   const dur = s => { if (s == null || !isFinite(s)) return '—'; const m = Math.round(s / 60), h = Math.floor(m / 60); return h ? `${h} h ${m % 60} min` : `${m} min`; };
   $('#printer-body').innerHTML = '<p id="printer-msg" class="muted small" style="margin:0 0 6px"></p>' + (known ? '' : '<p class="muted small" style="margin:0 0 6px">No live reading yet. The printer is on your home Wi-Fi, so /morning-sync reads it from your Mac and publishes the numbers here.</p>') +
     `<div class="p-grid">
@@ -1030,6 +1031,7 @@ function renderPrinterStats() {
     <div class="p-progress small muted"><span>Progress ${active ? pct + '%' : '—'}${active && p.layers ? ` · layer ${esc(p.layer)}/${esc(p.layers)}` : ''}</span>${active ? `<span>Total ${dur(p.total_s)} · Left ${p.left_s == null ? 'estimating…' : dur(p.left_s)}</span>` : ''}</div>
     <div class="bar-track"><div class="bar-fill" style="width:${active ? pct : 0}%"></div></div>
     <div class="form-actions" style="margin-top:12px">${printerControls(p, known)}</div>`;
+  document.querySelectorAll('#printer-body .scroll-x').forEach((e, i) => { e.scrollLeft = keep[i] || 0; });
 }
 // Pause / resume / cancel. They only work through the Mac's printer bridge, so they show only when a live reading exists.
 function printerControls(p, known) {
@@ -1038,6 +1040,11 @@ function printerControls(p, known) {
   if (p.status === 'paused') return '<button type="button" class="pill accent" data-printer="resume">Resume print</button><button type="button" class="pill danger" data-printer="cancel">Cancel print</button>';
   return '';
 }
+// Mouse wheel / trackpad: scrolling up-down over a long job name or filament list moves it sideways.
+$('#printer-body').addEventListener('wheel', e => {
+  const el = e.target.closest('.scroll-x'); if (!el || el.scrollWidth <= el.clientWidth) return;
+  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { el.scrollLeft += e.deltaY; e.preventDefault(); }
+}, { passive: false });
 $('#printer-body').addEventListener('click', async e => {
   const b = e.target.closest('[data-printer]'); if (!b) return;
   const act = b.dataset.printer;
