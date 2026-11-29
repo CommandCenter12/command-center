@@ -20,3 +20,6 @@ tools/printer.env
 
 # ---- secrets: per-device only, never published ----
 .secrets.local.json
+
+# printer bridge job timer (local)
+tools/.printer_job.json

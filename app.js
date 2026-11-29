@@ -461,7 +461,7 @@ const DEFAULT_APPS = [
   { id: 'nayzak', name: 'Horizons Courses', url: 'https://nayzakcourses.net/my/', icon: '📚', bg: 'linear-gradient(145deg,#ffb340,#ff5e3a)' },
   { id: 'makerworld', name: 'MakerWorld', url: 'https://makerworld.com', icon: '🧩', bg: 'linear-gradient(145deg,#35e0a8,#0a9f6e)' },
   { id: 'hmh', name: 'HMH Ed', url: 'https://www.hmhco.com/ui/login/', icon: '📖', bg: 'linear-gradient(145deg,#ff5f7e,#b3123a)' },
-  { id: 'flashforge', name: 'FlashForge Printer', builtin: 'printer', icon: '🖨️', bg: 'linear-gradient(145deg,#4b5163,#15171f)' },
+  { id: 'flashforge', name: 'FlashForge AD5X', builtin: 'printer', icon: '🖨️', bg: 'linear-gradient(145deg,#4b5163,#15171f)' },
   { id: 'stocks', name: 'Robinhood Stocks', builtin: 'stocks', icon: '📈', bg: 'linear-gradient(145deg,#2c2c2e,#000)' },
   { id: 'guides', name: 'Study Guides', builtin: 'guides', icon: '📘', bg: 'linear-gradient(145deg,#6e6cff,#2d2b9a)' },
 ];
@@ -950,7 +950,7 @@ async function pollPrinter() {
     const r = await fetch('http://localhost:8765/', { signal: ctl.signal, cache: 'no-store' }); clearTimeout(t);
     const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch { /* not JSON */ }
     if (j) {
-      liveP = { status: j.status || j.state, job: j.job || j.filename || j.job_name, progress: j.progress ?? j.percent, nozzle_c: j.nozzle_temp ?? j.nozzle, nozzle_target_c: j.nozzle_target ?? j.nozzle_target_temp, bed_c: j.bed_temp ?? j.bed, bed_target_c: j.bed_target ?? j.bed_target_temp, filament: j.filament || j.material, as_of: new Date().toISOString() };
+      liveP = { status: j.status || j.state, job: j.job || j.filename || j.job_name, progress: j.progress ?? j.percent, layer: j.layer, layers: j.layers, elapsed_s: j.elapsed_s, total_s: j.total_s, left_s: j.left_s, nozzle_c: j.nozzle_temp ?? j.nozzle, nozzle_target_c: j.nozzle_target ?? j.nozzle_target_temp, bed_c: j.bed_temp ?? j.bed, bed_target_c: j.bed_target ?? j.bed_target_temp, filament: j.filament || j.material, as_of: new Date().toISOString() };
       renderPrinterStats(); $('#printer-msg').textContent = 'Live reading from ' + cfg.ip;
     } else $('#printer-msg').textContent = 'Bridge answered, but not with JSON. Raw reply: ' + txt.slice(0, 120);
   } catch (e) { $('#printer-msg').textContent = `No live reading. Make sure the printer is on and the Mac's printer bridge is running (tools/printer-bridge.py).`; }
@@ -1013,16 +1013,22 @@ function renderPrinterStats() {
   $('#printer-asof').textContent = p.as_of ? 'Read ' + relTime(p.as_of) : 'Waiting for reading';
   const v = (x, f) => (x == null || x === '' ? '—' : f ? f(x) : esc(x));
   const pct = Math.max(0, Math.min(100, +p.progress || 0));
+  const st = String(p.status || '').toLowerCase();
+  const active = known && (st === 'printing' || st === 'building' || st === 'paused');
+  const label = { printing: 'Printing', building: 'Printing', paused: 'Paused', idle: 'Idle', ready: 'Idle', completed: 'Finished', cancel_build: 'Cancelled', cancelled: 'Cancelled', error: 'Error' }[st] || (known ? st.charAt(0).toUpperCase() + st.slice(1) : null);
+  // Materials only, no duplicates: "PETG, PLA"
+  const mats = p.filament ? [...new Set(String(p.filament).split(/[,/;+]/).map(x => x.trim().toUpperCase()).filter(Boolean))].join(', ') : null;
+  const dur = s => { if (s == null || !isFinite(s)) return '—'; const m = Math.round(s / 60), h = Math.floor(m / 60); return h ? `${h} h ${m % 60} min` : `${m} min`; };
   $('#printer-body').innerHTML = '<p id="printer-msg" class="muted small" style="margin:0 0 6px"></p>' + (known ? '' : '<p class="muted small" style="margin:0 0 6px">No live reading yet. The printer is on your home Wi-Fi, so /morning-sync reads it from your Mac and publishes the numbers here.</p>') +
     `<div class="p-grid">
-      <div class="stat"><div class="k">Printer status</div><div class="v" style="font-size:18px">${v(p.status === 'printing' ? 'Printing' : p.status === 'idle' ? 'Idle' : null)}</div></div>
-      <div class="stat"><div class="k">Current job</div><div class="v" style="font-size:15px;font-weight:700">${v(p.job)}</div></div>
+      <div class="stat"><div class="k">Printer status</div><div class="v" style="font-size:18px">${v(label)}</div></div>
+      <div class="stat"><div class="k">Current job</div><div class="v scroll-x" style="font-size:15px;font-weight:700" title="${esc(p.job || '')}">${v(p.job)}</div></div>
       <div class="stat"><div class="k">Nozzle</div><div class="v">${v(p.nozzle_c, x => x + ' °C')}</div><div class="d">target ${v(p.nozzle_target_c, x => x + ' °C')}</div></div>
       <div class="stat"><div class="k">Bed</div><div class="v">${v(p.bed_c, x => x + ' °C')}</div><div class="d">target ${v(p.bed_target_c, x => x + ' °C')}</div></div>
-      <div class="stat"><div class="k">Filament</div><div class="v" style="font-size:18px">${v(p.filament)}</div></div>
+      <div class="stat"><div class="k">Filament</div><div class="v scroll-x" style="font-size:18px">${v(mats)}</div></div>
     </div>
-    <div class="small muted" style="margin-top:12px">Progress ${known && p.status === 'printing' ? pct + '%' : '—'}</div>
-    <div class="bar-track"><div class="bar-fill" style="width:${known && p.status === 'printing' ? pct : 0}%"></div></div>
+    <div class="p-progress small muted"><span>Progress ${active ? pct + '%' : '—'}${active && p.layers ? ` · layer ${esc(p.layer)}/${esc(p.layers)}` : ''}</span>${active ? `<span>Total ${dur(p.total_s)} · Left ${p.left_s == null ? 'estimating…' : dur(p.left_s)}</span>` : ''}</div>
+    <div class="bar-track"><div class="bar-fill" style="width:${active ? pct : 0}%"></div></div>
     <div class="form-actions" style="margin-top:12px">${printerControls(p, known)}</div>`;
 }
 // Pause / resume / cancel. They only work through the Mac's printer bridge, so they show only when a live reading exists.
