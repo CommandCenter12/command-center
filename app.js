@@ -909,7 +909,7 @@ async function askOpenVerse(q) {
     $('#cmd-text').textContent = e.message; $('#cmd-share').hidden = true; openSheet($('#sheet-cmd'));
   }
 }
-$('#printer-save').addEventListener('click', () => { lsSet(PRINTER_KEY, { ip: $('#printer-ip').value.trim(), check: $('#printer-check').value.trim() }); renderPrinter(); toast('Printer settings saved'); });
+$('#printer-save').addEventListener('click', () => { lsSet(PRINTER_KEY, { ip: $('#printer-ip').value.trim(), check: $('#printer-check').value.trim(), filament: $('#printer-filament').value.trim() }); renderPrinter(); toast('Printer settings saved'); });
 $('#openverse-save').addEventListener('click', () => { const k = $('#openverse-key').value.trim(); if (!k) return; lsSet(LS.gemini, k); $('#openverse-key').value = ''; toast('OpenVerse AI key saved in this browser'); });
 $('#cmd-chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) runCommand(c.dataset.cmd); });
 
@@ -917,7 +917,7 @@ $('#cmd-chips').addEventListener('click', e => { const c = e.target.closest('.ch
 function openSettings() { openSheet($('#sheet-settings')); renderSettings(); }
 $('#btn-settings').addEventListener('click', openSettings);
 function renderSettings() {
-  applyTheme(); const pc = printerCfg(); $('#printer-ip').value = pc.ip || ''; $('#printer-check').value = pc.check || '';
+  applyTheme(); const pc = printerCfg(); $('#printer-ip').value = pc.ip || ''; $('#printer-check').value = pc.check || ''; $('#printer-filament').value = pc.filament || '';
   $('#set-previews').checked = previewsOn();
   const rec = bioRec(); const st = $('#bio-status'); const en = $('#bio-enroll'); const rm = $('#bio-remove');
   if (!bioAvailable) { st.textContent = !window.isSecureContext ? 'Biometrics need HTTPS (works on the GitHub Pages site).' : 'No Face ID / Touch ID authenticator found on this device/browser.'; en.hidden = true; rm.hidden = !rec; }
@@ -1017,7 +1017,9 @@ function renderPrinterStats() {
   const active = known && (st === 'printing' || st === 'building' || st === 'paused');
   const label = { printing: 'Printing', building: 'Printing', paused: 'Paused', idle: 'Idle', ready: 'Idle', completed: 'Finished', cancel_build: 'Cancelled', cancelled: 'Cancelled', error: 'Error' }[st] || (known ? st.charAt(0).toUpperCase() + st.slice(1) : null);
   // Materials only, no duplicates: "PETG, PLA"
-  const mats = p.filament ? [...new Set(String(p.filament).split(/[,/;+]/).map(x => x.trim().toUpperCase()).filter(Boolean))].join(', ') : null;
+  // The printer doesn't report loaded filament; use the print file's materials, else what you set in Settings.
+  const matSrc = p.filament || printerCfg().filament || '';
+  const mats = matSrc ? [...new Set(String(matSrc).split(/[,/;+\s]+/).map(x => x.trim().toUpperCase()).filter(Boolean))].join(', ') : null;
   const keep = [...document.querySelectorAll('#printer-body .scroll-x')].map(e => e.scrollLeft);   // re-render every 15 s keeps your scroll spot
   const dur = s => { if (s == null || !isFinite(s)) return '—'; const m = Math.round(s / 60), h = Math.floor(m / 60); return h ? `${h} h ${m % 60} min` : `${m} min`; };
   $('#printer-body').innerHTML = '<p id="printer-msg" class="muted small" style="margin:0 0 6px"></p>' + (known ? '' : '<p class="muted small" style="margin:0 0 6px">No live reading yet. The printer is on your home Wi-Fi, so /morning-sync reads it from your Mac and publishes the numbers here.</p>') +
@@ -1026,7 +1028,7 @@ function renderPrinterStats() {
       <div class="stat"><div class="k">Current job</div><div class="v scroll-x" style="font-size:15px;font-weight:700" title="${esc(p.job || '')}">${v(p.job)}</div></div>
       <div class="stat"><div class="k">Nozzle</div><div class="v">${v(p.nozzle_c, x => x + ' °C')}</div><div class="d">target ${v(p.nozzle_target_c, x => x + ' °C')}</div></div>
       <div class="stat"><div class="k">Bed</div><div class="v">${v(p.bed_c, x => x + ' °C')}</div><div class="d">target ${v(p.bed_target_c, x => x + ' °C')}</div></div>
-      <div class="stat"><div class="k">Filament</div><div class="v scroll-x" style="font-size:18px">${v(mats)}</div></div>
+      <div class="stat"><div class="k">Filament</div><div class="v scroll-x" style="font-size:18px">${v(mats)}</div><div class="d">${p.filament ? 'from the print file' : mats ? 'set in Settings' : 'Add it in Settings'}</div></div>
     </div>
     <div class="p-progress small muted"><span>Progress ${active ? pct + '%' : '—'}${active && p.layers ? ` · layer ${esc(p.layer)}/${esc(p.layers)}` : ''}</span>${active ? `<span>Total ${dur(p.total_s)} · Left ${p.left_s == null ? 'estimating…' : dur(p.left_s)}</span>` : ''}</div>
     <div class="bar-track"><div class="bar-fill" style="width:${active ? pct : 0}%"></div></div>
