@@ -22,7 +22,7 @@ const state = { data: null, key: null, salt: null, passcode: null, urls: [], las
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /* cc-sec-helpers:start (cc-sec-2026-12-05) */
 const safeUrl = u => { try { const x = new URL(String(u || ''), 'https://invalid.example/'); return /^https?:$/.test(x.protocol) && x.hostname !== 'invalid.example' ? x.href : '#'; } catch { return '#'; } };
-const safeImg = u => { const v = String(u || ''); return /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v) || /^blob:https?:\/\//.test(v) || /^https:\/\/[^\s"'<>]+$/.test(v) ? v : ''; };
+const safeImg = u => { const v = String(u || ''); return /^assets\/[\w/.-]+\.(png|jpe?g|webp|svg)$/.test(v) || /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v) || /^blob:https?:\/\//.test(v) || /^https:\/\/[^\s"'<>]+$/.test(v) ? v : ''; };
 /* cc-sec-helpers:end */
 const lsGet = (k, fb) => { try { const v = localStorage.getItem(k); return v == null ? fb : JSON.parse(v); } catch { return fb; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } scheduleSync(); };
@@ -385,6 +385,28 @@ function alertItems() {
   return [...(d.alerts || []), ...(d.important || [])].filter(x => x && x.title && (!x.expires || new Date(x.expires) > now))
     .map(x => ({ ...x, kind: x.kind || 'alert', date: parseDate(x.due || x.start) || new Date() }));
 }
+/* One action per item, chosen by what it really is: video call, form, schoolwork, or a plain deadline/event. */
+const VIDEO_RE = /(^|\.)(zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com)\b/i;
+const FORM_RE = /(forms\.gle|docs\.google\.com\/forms|forms\.office\.com|typeform\.com|jotform\.com|tally\.so|\/forms?\b)/i;
+const WORK_RE = /\b(homework|hw|quiz|assignment|worksheet|exam|test|essay|project|lab|reading)\b/i;
+function itemKind(i) {
+  const url = typeof i.url === 'string' && /^https:\/\//.test(i.url) ? i.url : (typeof i.link === 'string' && /^https:\/\//.test(i.link) ? i.link : '');
+  let host = '', hn = ''; try { if (url) { const u = new URL(url); hn = u.hostname; host = hn + u.pathname; } } catch { /* bad url */ }
+  const text = `${i.title || ''} ${i.location || ''}`;
+  if (hn && VIDEO_RE.test(hn)) return { type: 'video', url };
+  if (FORM_RE.test(host) || /\b(form|sign[- ]?up|register|registration|rsvp)\b/i.test(text)) return { type: 'form', url };
+  if (i.kind === 'assignment' || WORK_RE.test(text)) return { type: 'work', url };
+  return { type: i.kind === 'event' ? 'event' : 'deadline', url };
+}
+function itemAction(i) {
+  const k = itemKind(i); const link = (label, title) => `<a class="pill tiny" href="${esc(k.url)}" target="_blank" rel="noopener" title="${esc(title)}">${label}</a>`;
+  const src = i.source && i.kind === 'alert' ? `<span class="tag gray">${esc(i.source)}</span>` : '';
+  if (k.type === 'video') return link('🎥 Join', 'Join the video call');
+  if (k.type === 'form') return k.url ? link('📝 Open Form', 'Open the online form') : `<span class="tag gray" title="Online form">📝 Form</span>${src}`;
+  if (k.type === 'work') return `${k.url ? link('📖 Open', 'Open the assignment') : ''}${i.kind === 'assignment' ? `<button type="button" class="pill tiny" data-guide="${esc(i.id)}" title="Make Study Guide">📘 Study guide</button>` : ''}` || '<span class="tag gray">📖</span>';
+  const icon = k.type === 'event' ? '📅' : '🚩';
+  return `${k.url ? link(icon + ' Open', 'Open') : `<span class="tag gray" title="${k.type === 'event' ? 'Event' : 'Deadline'}">${icon}</span>`}${src}`;
+}
 function renderImportant() {
   const ts = todoState();
   const dated = allItems().filter(i => (i.kind === 'event' ? dayDiff(i.date) >= 0 : dayDiff(i.date) >= 0 && dayDiff(i.date) <= 14) && !ts.done[i.id] && i.status !== 'done');
@@ -394,9 +416,7 @@ function renderImportant() {
     const n = dayDiff(i.date);
     const when = `<span class="when ${n <= 0 ? 'today' : n <= 2 ? 'soon' : ''}">${esc(relDay(i.date))}<br>${i.kind === 'event' ? esc(fmtTime(i.date)) : esc(i.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))}</span>`;
     const sub = [i.course, i.location, i.source].filter(Boolean).join(' · ');
-    const joinOk = i.kind === 'event' && typeof i.url === 'string' && /^https:\/\//.test(i.url);
-    const act = i.kind === 'alert' ? (i.source ? `<span class="tag gray">${esc(i.source)}</span>` : '') : i.kind === 'assignment' ? `<button type="button" class="pill tiny" data-guide="${esc(i.id)}" title="Make Study Guide">📘 Study guide</button>`
-      : joinOk ? `<a class="pill tiny" href="${esc(i.url)}" target="_blank" rel="noopener" title="Open the meeting link">🎥 Join</a>` : '';
+    const act = itemAction(i);
     return `<li><span class="bar ${i.kind === 'event' ? 'event' : i.kind === 'alert' ? 'alert' : prioClass(i.priority)}"></span>${when}<div class="body"><div class="title">${esc(i.title)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div><div class="acts">${act}</div></li>`;
   }).join('') : '<li class="empty">Nothing urgent. Enjoy the calm ☀️</li>';
 }
@@ -499,11 +519,26 @@ function allApps() {
   const custom = lsGet(LS.apps, []).map(a => ({ ...a, custom: true }));
   return [...fromData, ...custom].filter(a => !hidden.has(a.id));
 }
+const ICON_FALLBACK = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 12h8M12 8v8"/></svg>`;
+function glyphHtml(a) {
+  if (a.icon && /\p{Extended_Pictographic}/u.test(a.icon)) return `<span>${esc(a.icon)}</span>`;
+  const t = String(a.icon || a.name || '').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2);
+  return t ? `<span class="glyph-text">${esc(t)}</span>` : ICON_FALLBACK;
+}
 function iconHtml(a0) {
   const a = Object.assign({}, a0, imgOf(a0) ? { image: imgOf(a0) } : {});
-  const inner = safeImg(a.image) ? `<img src="${esc(safeImg(a.image))}" alt="">` : (a.svg && [SVG_DOCS, SVG_DRIVE].includes(a.svg)) ? a.svg : /^https?:\/\//.test(a.icon || '') ? `<img src="${esc(a.icon)}" alt="">` : (a.icon && /\p{Extended_Pictographic}/u.test(a.icon)) ? `<span>${esc(a.icon)}</span>` : `<span class="glyph-text">${esc((a.icon || a.name || '?').slice(0, 2))}</span>`;
-  return `<div class="icon${a.image ? ' logo' : ''}" style="background:${a.image ? '#ffffff' : esc(a.bg || a.color || '#5e5ce6')}">${inner}</div>`;
+  const img = safeImg(a.image) || (/^https:\/\//.test(a.icon || '') ? a.icon : '');
+  const svg = a.svg && [SVG_DOCS, SVG_DRIVE].includes(a.svg) ? a.svg : '';
+  const bg = esc(a.bg || a.color || 'linear-gradient(145deg,#5aa9ff,#1f6fd6)');
+  if (img) return `<div class="icon logo" style="background:#ffffff" data-bg="${bg}" data-glyph="${esc(encodeURIComponent(glyphHtml(a)))}"><img src="${esc(img)}" alt="" loading="lazy"></div>`;
+  return `<div class="icon" style="background:${bg}">${svg || glyphHtml(a)}</div>`;
 }
+/* A logo that fails to load turns into the app's colored tile with its letters, never a blank square. */
+document.addEventListener('error', e => {
+  const im = e.target; if (!(im instanceof HTMLImageElement)) return; const box = im.closest('.icon'); if (!box) return;
+  box.classList.remove('logo'); box.style.background = box.dataset.bg || 'linear-gradient(145deg,#5aa9ff,#1f6fd6)';
+  box.innerHTML = box.dataset.glyph ? decodeURIComponent(box.dataset.glyph) : ICON_FALLBACK;
+}, true);
 function appHtml(a, inDock) {
   const href = a.builtin ? '#' : safeUrl(a.url);
   const badge = a.builtin ? '' : `<button type="button" class="pv-badge" data-pv="${esc(a.id)}" aria-label="Preview ${esc(a.name)}">👁</button>`;
@@ -610,10 +645,23 @@ $('#addapp-form').addEventListener('submit', e => {
 function shade(hexc, amt) { const n = parseInt(hexc.slice(1), 16); const c = v => Math.max(0, Math.min(255, v + amt)); return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => c(v).toString(16).padStart(2, '0')).join(''); }
 
 /* ------------------------------------------------------------------ stocks */
-const ACTIONS = ['WATCH', 'HOLD', 'BUY MORE', 'SET LIMIT ORDER', 'TRIM'];
-const actionColor = a => ({ 'BUY MORE': 'green', 'TRIM': 'red', 'SET LIMIT ORDER': 'orange', 'HOLD': 'blue', 'WATCH': 'gray' }[a] || 'gray');
+const ACTIONS = ['AUTO', 'HOLDING', 'BUY SIGNAL', 'WATCHING', 'VETOED', 'TRIM'];
+const actionColor = a => ({ 'BUY SIGNAL': 'green', 'BUY MORE': 'green', 'TRIM': 'red', 'VETOED': 'red', 'SET LIMIT ORDER': 'orange', 'HOLDING': 'blue', 'HOLD': 'blue', 'WATCHING': 'gray', 'WATCH': 'gray' }[a] || 'gray');
+/* Live status from the trading bot: open position → HOLDING, latest committee vote → BUY SIGNAL / VETOED, otherwise WATCHING. */
+function botActionFor(r) {
+  const tb = bot() || {}; const t = String(r.ticker || '').toUpperCase();
+  if (((tb.portfolio && tb.portfolio.positions) || []).some(p => String(p.ticker).toUpperCase() === t)) return 'HOLDING';
+  const v = (tb.votes || []).find(x => String(x.ticker).toUpperCase() === t);
+  if (v && (v.veto || /VETO|CUT|REJECT/i.test(v.decision || ''))) return 'VETOED';
+  if (v && /BUY/i.test(v.decision || '')) return 'BUY SIGNAL';
+  const w = (tb.watchlist || []).find(x => String(x.ticker).toUpperCase() === t);
+  if (w && /VETO|REJECT/i.test(w.status || '')) return 'VETOED';
+  if (w && /BUY/i.test(w.status || '') && !/NO/i.test(w.status || '')) return 'BUY SIGNAL';
+  if (r.held) return 'HOLDING';
+  return 'WATCHING';
+}
 function stockRows() { const s = (state.data && state.data.stocks) || {}; return [...(s.holdings || []).map(h => ({ ...h, held: true })), ...(s.watchlist || [])]; }
-function actionFor(r) { const o = lsGet(LS.actions, {}); return o[r.ticker] || r.action || (r.held ? 'HOLD' : 'WATCH'); }
+function actionFor(r) { const o = lsGet(LS.actions, {}); const mine = o[r.ticker]; return mine && mine !== 'AUTO' && ACTIONS.includes(mine) ? mine : botActionFor(r); }
 function noteFor(r) { const o = lsGet(LS.notes, {}); return o[r.ticker] != null ? o[r.ticker] : (r.plan || ''); }
 function signalFor(r) {
   const L = r.levels || {}; const p = +r.price || 0; const parts = []; let cls = 'gray';
@@ -683,19 +731,19 @@ function renderHoldings() {
   const body = rows.map(r => {
     const L = r.levels || {}; const sig = signalFor(r); const a = actionFor(r);
     const vs50 = L.sma50 ? ((r.price / L.sma50 - 1) * 100) : null; const vs200 = L.sma200 ? ((r.price / L.sma200 - 1) * 100) : null;
-    const earn = r.earnings && r.earnings.date ? `${esc(r.earnings.date)}${r.earnings.timing ? ' ' + esc(r.earnings.timing.toUpperCase()) : ''}${r.earnings.verified === false ? ' <span class="muted">(est.)</span>' : ''}` : '—';
+    const earnD = r.earnings && parseDate(r.earnings.date); const earn = earnD && dayDiff(earnD) >= 0 ? `${esc(r.earnings.date)}${r.earnings.timing ? ' ' + esc(r.earnings.timing.toUpperCase()) : ''}${r.earnings.verified === false ? ' <span class="muted">(est.)</span>' : ''}` : '—';
     const held = r.held ? `<div class="sub">${esc(num(r.shares, 4))} sh · avg ${money(r.avg_cost)}</div>` : '';
     return `<tr class="main" data-t="${esc(r.ticker)}"><td><span class="sym">${esc(r.ticker)}</span><span class="name">${esc(r.name || '')}</span>${held}</td>
       <td><b>${money(r.price)}</b><div class="sub ${r.day_change_pct >= 0 ? 'up' : 'down'}">${r.day_change_pct != null ? pct(r.day_change_pct) : ''}</div></td>
       <td>${vs50 != null ? `<span class="${vs50 >= 0 ? 'up' : 'down'}">${pct(vs50)}</span>` : '—'}<div class="sub">${vs200 != null ? `<span class="${vs200 >= 0 ? 'up' : 'down'}">${pct(vs200)}</span> vs 200d` : ''}</div></td>
       <td>${L.rsi14 != null ? num(L.rsi14, 0) : '—'}</td>
       <td><span class="tag ${sig.cls}">${esc(sig.label)}</span></td>
-      <td><select class="action-select" data-act="${esc(r.ticker)}">${ACTIONS.map(x => `<option ${x === a ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
+      <td>${(() => { const mine = (lsGet(LS.actions, {})[r.ticker]); const own = mine && mine !== 'AUTO' && ACTIONS.includes(mine); return `<span class="tag ${actionColor(a)}">${esc(a)}</span>${own ? ' <span class="small muted">(yours)</span>' : ' <span class="small muted">(bot)</span>'}<select class="action-select" data-act="${esc(r.ticker)}" aria-label="Override the action tag">${ACTIONS.map(x => `<option value="${x}" ${(own ? x === mine : x === 'AUTO') ? 'selected' : ''}>${x === 'AUTO' ? 'Auto (bot)' : x}</option>`).join('')}</select>`; })()}</td>
       <td class="small">${earn}</td></tr>
       <tr class="detail" data-for="${esc(r.ticker)}" hidden><td colspan="7">${detailHtml(r)}</td></tr>`;
   }).join('');
   $('#pane-holdings').innerHTML = `<div class="tbl-wrap"><table class="hold"><thead><tr><th>Ticker</th><th>Price</th><th>vs 50d</th><th>RSI 14</th><th>Signal</th><th>Action tag</th><th>Next earnings</th></tr></thead><tbody>${body}</tbody></table></div>
-    <p class="disclaimer">Tap a row for levels, analyst targets, catalysts and your plan notes. Action tags and notes are yours and stay in this browser. Signals are mechanical, not advice.</p>`;
+    <p class="disclaimer">Action tags come live from the bot and its 3-investor committee. Pick one to override it (saved and synced); choose Auto (bot) to go back. Tap a row for levels and your plan notes. Signals are mechanical, not advice.</p>`;
 }
 function detailHtml(r) {
   const L = r.levels || {}; const A = r.analyst || {}; const p = +r.price || 0;
@@ -1066,7 +1114,7 @@ function renderGoalWidget() {
         <div class="small"><span class="${p.today >= 0 ? 'up' : 'down'}">${sign(p.today)} today</span> · <span class="${p.overall >= 0 ? 'up' : 'down'}">${sign(p.overall)} overall</span></div></div>
       <div class="small"><div>Cash <b>${money(p.cash)}</b></div><div>${ex.days_left != null ? `<b>${esc(ex.days_left)}</b> days left in the test` : esc(ex.label || '')}</div><div>Go-live: <b class="${rd && rd.ready ? 'up' : ''}">${esc(rd ? rd.verdict : '—')}</b></div></div>
       <button type="button" class="pill accent" id="pt-open">Open Portfolio</button></div>`
-    : '<p class="small muted" style="margin:0">Paper trading data arrives with the next bot sync.</p>';
+    : `<p class="small muted" style="margin:0">The paper account appears after the Mac mini's first portfolio sync · ${Math.max(0, Math.ceil((new Date('2027-01-03T00:00:00') - Date.now()) / 864e5))} days left in the 30-day test. <button type="button" class="pill tiny" id="pt-open">Open Portfolio</button></p>`;
 }
 function renderAll() { renderGoalWidget(); renderPrinter(); renderMacStatus(); renderHeader(); renderBriefing(); renderImportant(); renderTodo(); renderApps(); if ($('#sheet-stocks').classList.contains('open')) renderStocks(); }
 setInterval(() => { tickClock(); if (state.unlocked) renderHeader(); }, 15000);

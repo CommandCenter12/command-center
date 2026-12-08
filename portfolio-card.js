@@ -60,7 +60,21 @@
 
   function render(el, tb) {
     if (!el) return;
-    if (!tb || !tb.portfolio) { el.innerHTML = '<div class="bp-card"><p class="bp-sub">Bot portfolio not synced yet (COMMAND_CENTER_SYNC=on in ~/trading-bot/auto/.env).</p></div>'; return; }
+    if (!tb || !tb.portfolio) {
+      // No paper data yet: still show the card's layout (chart frame, timeframes, countdown, go-live check).
+      const start = new Date('2026-12-04T00:00:00'), end = new Date(start.getTime() + 30 * 864e5);
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 864e5));
+      const ex = (tb && tb.experiment) || { days_left: left, label: `30-day paper test from Dec 4 · ends ${end.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` };
+      el.innerHTML = `<div class="bp-card bp-wait" style="--bp:${GREEN}">
+        <div class="bp-head"><div><div class="bp-k">Paper trading account</div><div class="bp-value">—</div>
+          <div class="bp-change bp-sub">Waiting for the Mac mini's first portfolio sync</div></div>
+          <div class="bp-side"><div>Cash <b>—</b></div><div>Overall <b>—</b></div><div>Est. today <b>—</b></div></div></div>
+        <div class="bp-chartwrap"><svg class="bp-chart" viewBox="0 0 640 190" preserveAspectRatio="none" aria-label="Chart waiting for data"><line x1="8" x2="632" y1="95" y2="95" stroke="rgba(50,140,193,.35)" stroke-dasharray="3 5"/></svg></div>
+        <div class="bp-tfs">${TFS.map(t => `<button type="button" disabled class="${t === ui.tf ? 'on' : ''}">${t}</button>`).join('')}<button type="button" class="bp-spybtn" disabled>SPY</button></div>
+        ${countdown(ex, (tb && tb.readiness) || { ready: false, verdict: 'Waiting for data', checks: [{ name: '30 days of paper trading', ok: false, value: `${30 - Math.min(30, left)}/30` }, { name: '30 trades, positive expectancy', ok: false, value: '—' }, { name: 'Beats SPY with smaller drawdown', ok: false, value: '—' }], note: 'Live buys stay off until every check passes.' })}
+        <p class="bp-note">The bot's paper account appears here as soon as the Mac mini publishes it (bot.enc on the status branch).</p></div>`;
+      return;
+    }
     const p = tb.portfolio, h = tb.history || {}, s = h[ui.tf] || { points: [], change: 0, change_pct: 0, up: true };
     const col = s.up ? GREEN : RED;
     const e = p.estimate_today || {};

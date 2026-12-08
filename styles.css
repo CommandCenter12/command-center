@@ -650,3 +650,19 @@ body {
 .stat .v.scroll-x::-webkit-scrollbar-thumb { background: #328cc1; border-radius: 6px; }
 @supports not selector(::-webkit-scrollbar) { .stat .v.scroll-x { scrollbar-width: thin; scrollbar-color: #328cc1 rgba(15, 76, 92, .10); } }
 .p-progress { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 12px; }
+
+/* ===== 2026-12-08: layered sky-blue background ===== */
+html { background: #eef6fc; }
+body {
+  background:
+    radial-gradient(1200px 600px at -10% -10%, rgba(126, 194, 240, .45) 0%, rgba(126, 194, 240, 0) 60%),
+    radial-gradient(900px 520px at 110% 8%, rgba(167, 214, 245, .55) 0%, rgba(167, 214, 245, 0) 60%),
+    radial-gradient(1000px 700px at 50% 115%, rgba(143, 216, 236, .45) 0%, rgba(143, 216, 236, 0) 65%),
+    radial-gradient(700px 420px at 85% 70%, rgba(198, 228, 250, .6) 0%, rgba(198, 228, 250, 0) 70%),
+    linear-gradient(180deg, #e6f2fb 0%, #f3f9fe 45%, #e4f1fa 100%);
+  background-attachment: fixed;
+}
+.glass, .widget, .briefing { box-shadow: 0 6px 24px rgba(50, 140, 193, .10), 0 1px 2px rgba(15, 76, 92, .06); border-color: #d3e7f4; }
+.widget { background: linear-gradient(180deg, #eaf5fd 0%, #ffffff 55%); }
+.icon .glyph-text { color: #fff; font-weight: 700; }
+.dock { background: rgba(225, 240, 251, .78); border: 1px solid #cfe4f3; }
