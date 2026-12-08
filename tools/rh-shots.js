@@ -16,6 +16,39 @@ const PAGES = [
   { file: 'rh-portfolio.png', url: 'https://robinhood.com/', label: 'Portfolio & chart' },
   { file: 'rh-holdings.png', url: 'https://robinhood.com/account/investing', label: 'Holdings' },
 ];
+// Close Robinhood's dismissible popups (e.g. "New: Keyboard Shortcuts") so they don't cover the numbers.
+// Only clicks a close/dismiss-type button inside a popup; never anything that mentions buy/sell/order/trade.
+const UNSAFE = /buy|sell|order|trade|submit|confirm|review|transfer|deposit|withdraw|cancel/i;
+const CLOSE = /^(close|dismiss|got it|not now|no thanks|maybe later|x|×)$/i;
+async function dismissPopups(page) {
+  for (let round = 0; round < 3; round++) {
+    let clicked = false;
+    try {
+      clicked = await page.evaluate(({ unsafe, close }) => {
+        const U = new RegExp(unsafe, 'i'), C = new RegExp(close, 'i');
+        const nameOf = b => (b.getAttribute('aria-label') || b.textContent || '').trim();
+        const okBtn = b => { const n = nameOf(b); return b.offsetParent !== null && !U.test(n) && (C.test(n) || /close|dismiss/i.test(b.getAttribute('aria-label') || '') || (n === '' && b.querySelector('svg'))); };
+        // 1. The "Keyboard Shortcuts" tip: walk up from its heading to the first box holding a close button.
+        const tip = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6,p,span,div')].find(el => el.children.length === 0 && /keyboard shortcuts/i.test(el.textContent));
+        for (let el = tip, i = 0; el && i < 6; el = el.parentElement, i++) {
+          const b = [...el.querySelectorAll('button,[role="button"]')].find(okBtn);
+          if (b) { b.click(); return true; }
+        }
+        // 2. Any other dialog/popover with a clearly named close button.
+        for (const box of document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"]')) {
+          const b = [...box.querySelectorAll('button,[role="button"]')].find(x => { const n = nameOf(x); return !U.test(n) && (C.test(n) || /close|dismiss/i.test(x.getAttribute('aria-label') || '')); });
+          if (b) { b.click(); return true; }
+        }
+        return false;
+      }, { unsafe: UNSAFE.source, close: CLOSE.source });
+    } catch {}
+    if (!clicked) break;
+    await page.waitForTimeout(500);
+  }
+  try { await page.keyboard.press('Escape'); } catch {}
+  await page.waitForTimeout(500);
+}
+
 let chromium; try { ({ chromium } = require('playwright')); } catch { console.log('rh-shots: Playwright not installed (npm i --no-save playwright), skipping'); process.exit(0); }
 
 (async () => {
@@ -42,6 +75,7 @@ let chromium; try { ({ chromium } = require('playwright')); } catch { console.lo
       await page.goto(p.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
       await page.waitForTimeout(6000);                                   // let charts and prices draw
       if (/\/login/.test(page.url())) { console.log('rh-shots: Robinhood sign-in expired; run: node tools/rh-shots.js login'); break; }
+      await dismissPopups(page);
       await page.screenshot({ path: path.join(OUT, p.file), fullPage: false });
       saved++;
     }
