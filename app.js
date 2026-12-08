@@ -524,7 +524,7 @@ const DEFAULT_APPS = [
   { id: 'slack', name: 'Slack', url: 'https://slack.com/', icon: 'SL', bg: 'linear-gradient(145deg,#ffffff,#eef1f5)' },
   { id: 'hackclub', name: 'Hack Club', url: 'https://hackclub.com/programs', icon: 'HC', bg: 'linear-gradient(145deg,#ff8c37,#ec3750)' },
 ];
-const LOGOS = { livetop: 'assets/logos/livetop.png', gdocs: 'assets/logos/google-docs.png', gdrive: 'assets/logos/google-drive.png', horizons: 'assets/logos/horizons-academy.png', nayzak: 'assets/logos/horizons-courses.png', makerworld: 'assets/logos/makerworld.png', hmh: 'assets/logos/hmh-ed.png', flashforge: 'assets/logos/flashforge.png', stocks: 'assets/logos/robinhood.png', hcb: 'assets/logos/hcb.png', fabricate: 'assets/logos/fabricate.png', slack: 'assets/logos/slack.png', hackclub: 'assets/logos/hackclub.png' };
+const LOGOS = { livetop: 'assets/logos/livetop.png', gdocs: 'assets/logos/google-docs.png', gdrive: 'assets/logos/google-drive.png', horizons: 'assets/logos/horizons-academy.png', nayzak: 'assets/logos/horizons-courses.png', makerworld: 'assets/logos/makerworld.png', hmh: 'assets/logos/hmh-ed.png', flashforge: 'assets/logos/flashforge.png', stocks: 'assets/logos/robinhood.png', hcb: 'assets/logos/hcb.png', fabricate: 'assets/logos/fabricate.png', slack: 'assets/logos/slack.png', hackclub: 'assets/logos/hackclub.png', openverse: 'assets/logos/openverse.svg' };
 DEFAULT_APPS.forEach(x => { if (LOGOS[x.id]) x.image = LOGOS[x.id]; });
 const DOCK_IDS = ['livetop', 'gdocs', 'stocks', 'guides', 'openverse'];
 function allApps() {
