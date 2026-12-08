@@ -6,7 +6,9 @@ cd "$(dirname "$0")"
 REPO_NAME="${CC_REPO_NAME:-command-center}"
 if git remote get-url origin >/dev/null 2>&1; then REPO_NAME="$(basename "$(git remote get-url origin)" .git)"; fi
 
-[ -f .passcode ] || { echo "✖ Missing .passcode (the 8-digit passcode). Create it: printf '09152012\n' > .passcode"; exit 1; }
+if [ -z "${CC_PASSCODE:-}" ] && [ ! -f .passcode ] && ! security find-generic-password -s cc-passcode >/dev/null 2>&1; then
+  echo "✖ No passcode set. Save it in Keychain: security add-generic-password -U -s cc-passcode -a command-center -w"; exit 1
+fi
 command -v node >/dev/null || { echo "✖ node is required"; exit 1; }
 command -v gh   >/dev/null || { echo "✖ GitHub CLI (gh) is required: brew install gh && gh auth login"; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "✖ Run: gh auth login"; exit 1; }

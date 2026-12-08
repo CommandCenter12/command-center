@@ -1109,7 +1109,7 @@ async function sealState(obj) {
 let syncTimer = null, pushing = false;
 function scheduleSync() {
   if (!state.unlocked || !lsGet(SYNC.token, '')) return;
-  clearTimeout(syncTimer); syncTimer = setTimeout(() => pushRemote().catch(e => setSync('Auto-save failed: ' + e.message)), 3000);
+  clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = null; pushRemote().catch(e => setSync('Auto-save failed: ' + e.message)); }, 3000);
 }
 async function pushRemote(attempt = 1) {
   const tok = lsGet(SYNC.token, ''); if (!tok) throw new Error('add a GitHub token in Settings');
@@ -1121,7 +1121,9 @@ async function pushRemote(attempt = 1) {
     setSync('Saving to GitHub…');
     const g = await fetch(api, { headers: h, cache: 'no-store' });
     if (!g.ok && g.status !== 404) throw new Error(ghErr(g.status));
-    const sha = g.ok ? (await g.json()).sha : undefined;
+    const gj = g.ok ? await g.json() : null, sha = gj ? gj.sha : undefined;
+    // If the passcode was changed elsewhere, this tab still holds the old key: never overwrite the new copy with it.
+    if (gj && gj.content) { const rs = b64ToBytes(gj.content).subarray(4, 20); if (hex(rs) !== hex(state.salt)) { lockNow('Your passcode was changed. Unlock with the new one.'); throw new Error('passcode changed'); } }
     const updated = new Date().toISOString();
     const bytes = await sealState({ sync: true, updated, ls: snapshotLS(), images: await snapshotImages(), data: stripSecrets(state.data) });
     const p = await fetch(api, { method: 'PUT', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Save: ' + updated.slice(0, 16).replace('T', ' '), content: bytesToB64(bytes), sha, branch: 'main' }) });
@@ -1133,14 +1135,8 @@ async function pushRemote(attempt = 1) {
 }
 async function pullRemote(force) {
   if (!location.hostname.endsWith('.github.io')) return false;
-  const tok = lsGet(SYNC.token, ''); const { owner, repo } = syncRepo(); let buf;
-  if (tok) {
-    const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/data.enc`, { headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' }, cache: 'no-store' });
-    if (!r.ok) return false; buf = b64ToBytes((await r.json()).content).buffer;
-  } else {
-    const r = await fetch(`https://${owner}.github.io/${repo}/data.enc?t=${Date.now()}`, { cache: 'no-store' });
-    if (!r.ok) return false; buf = await r.arrayBuffer();
-  }
+  const buf = await fetchRemoteBuf(); if (!buf) return false;
+  lastRemoteSig = await bufSig(buf);
   if (!state.key) return false;
   const { salt } = parseEnc(buf); if (hex(salt) !== hex(state.salt)) return false;
   const remote = JSON.parse(dec.decode(await decryptBuf(buf, state.key)));
@@ -1153,6 +1149,63 @@ async function pullRemote(force) {
   imgCache.clear(); renderAll(); await hydrateImages();
   setSync('Loaded latest saved copy from GitHub'); return true;
 }
+// Latest data.enc: through the GitHub API when this device has a token (no CDN delay), else from Pages.
+async function fetchRemoteBuf() {
+  if (!location.hostname.endsWith('.github.io')) return null;
+  const tok = lsGet(SYNC.token, ''); const { owner, repo } = syncRepo();
+  if (tok) {
+    const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/data.enc`, { headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+    return r.ok ? b64ToBytes((await r.json()).content).buffer : null;
+  }
+  const r = await fetch(`https://${owner}.github.io/${repo}/data.enc?t=${Date.now()}`, { cache: 'no-store' });
+  return r.ok ? r.arrayBuffer() : null;
+}
+const bufSig = async buf => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', buf)));
+let lastRemoteSig = '', refreshing = false;
+/* --------------------------------------------- auto refresh (no reload needed) */
+// While the app is unlocked and on screen, check for a newer data.enc every 2 minutes and whenever the tab
+// comes back into view. A new copy (a Claude sync, the daily job, or a save from another device) is
+// decrypted and shown in place. Skipped while this device has an unsaved edit waiting to upload.
+const REFRESH_MS = 2 * 60 * 1000;
+async function refreshRemote() {
+  if (refreshing || !state.unlocked || !state.key || pushing || syncTimer || document.visibilityState !== 'visible') return;
+  refreshing = true;
+  try {
+    const buf = await fetchRemoteBuf(); if (!buf) return;
+    const sig = await bufSig(buf); if (sig === lastRemoteSig) return;
+    const { salt } = parseEnc(buf); if (hex(salt) !== hex(state.salt)) { lockNow('Your passcode was changed. Unlock with the new one.'); return; }
+    const remote = JSON.parse(dec.decode(await decryptBuf(buf, state.key)));
+    if (pushing || syncTimer) return;                                            // an edit started meanwhile
+    lastRemoteSig = sig; encCache = buf;
+    if (remote.sync) { await pullRemote(false); }
+    else { state.data = stripSecrets(remote); renderAll(); setSync('Updated from GitHub at ' + new Date().toLocaleTimeString()); }
+  } catch (e) { console.warn('auto refresh', e); }
+  finally { refreshing = false; }
+}
+setInterval(refreshRemote, REFRESH_MS);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !state.unlocked) return;
+  refreshRemote(); fetchMacStatus(); checkAppUpdate();
+});
+// New app code (app.js / index.html / styles.css) is picked up without a manual reload. The session key is in
+// sessionStorage, so the reload keeps you unlocked. It waits until you have been idle for a minute.
+let appVersion = '', appChangedAt = 0;
+async function checkAppUpdate() {
+  try {
+    const sigs = await Promise.all(['app.js', 'index.html', 'styles.css'].map(async f => {
+      const r = await fetch(`${f}?v=${Date.now()}`, { method: 'HEAD', cache: 'no-store' });
+      return r.ok ? (r.headers.get('etag') || r.headers.get('last-modified') || '') : '';
+    }));
+    const v = sigs.join('|'); if (!v.replace(/\|/g, '')) return;
+    if (!appVersion) { appVersion = v; return; }
+    if (v === appVersion) { appChangedAt = 0; return; }
+    // Pages' CDN can serve the old file for up to 10 minutes, so wait that long before reloading.
+    if (!appChangedAt) appChangedAt = Date.now();
+    if (Date.now() - appChangedAt > 11 * 60000 && !pushing && !syncTimer && Date.now() - state.lastActivity > 60000) location.reload();
+  } catch { /* offline: try again later */ }
+}
+checkAppUpdate(); setInterval(checkAppUpdate, 3 * 60 * 1000);
+
 $('#sync-save').addEventListener('click', async () => {
   const t = $('#sync-token').value.trim(); if (t) { lsSet(SYNC.token, t); $('#sync-token').value = ''; }
   if (!lsGet(SYNC.token, '')) { setSync('Paste a GitHub token first'); return; }

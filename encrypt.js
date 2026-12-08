@@ -3,13 +3,19 @@
    Key   : PBKDF2-SHA256(passcode from .passcode, salt, 600000 iterations) → AES-256-GCM
    Format: "CCE1" | salt(16) | iv(12) | ciphertext || GCM tag(16)
    The browser (app.js) derives the same key from the passcode and decrypts in memory.
-   Usage : node encrypt.js [--verify]   (CC_PASSCODE env var overrides .passcode) */
+   Usage : node encrypt.js [--verify] [--keep-sync]   (passcode: CC_PASSCODE, Keychain cc-passcode, or .passcode) */
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const ROOT = __dirname, ITER = 600000;
 const read = f => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch { return ''; } };
-const passcode = (process.env.CC_PASSCODE || read('.passcode')).trim();
-if (!/^\d{8}$/.test(passcode)) { console.error('encrypt.js: .passcode must contain the 8-digit passcode'); process.exit(1); }
+// Passcode source, first match wins: CC_PASSCODE env var, macOS Keychain item "cc-passcode", gitignored .passcode.
+// Set it once with:  security add-generic-password -U -s cc-passcode -a command-center -w
+function keychain(service) {
+  if (process.platform !== 'darwin') return '';
+  try { return require('child_process').execFileSync('security', ['find-generic-password', '-s', service, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return ''; }
+}
+const passcode = (process.env.CC_PASSCODE || keychain('cc-passcode') || read('.passcode')).trim();
+if (!/^\d{8}$/.test(passcode)) { console.error('encrypt.js: no 8-digit passcode found (Keychain item cc-passcode, or .passcode)'); process.exit(1); }
 
 // A stable salt keeps the derived key the same across publishes, so Face ID / Touch ID
 // enrollment and open sessions keep working. The salt is not secret (it is in every .enc header).
@@ -55,9 +61,18 @@ data.stocks = data.stocks || {};
 const prev = new Map((data.stocks.screenshots || []).map(s => [s.file, s]));
 data.stocks.screenshots = shots.map(s => ({ ...s, label: (prev.get(s.file) || {}).label || s.label }));
 data.encrypted_at = new Date().toISOString();
-fs.writeFileSync(dataPath.replace(/\.json$/, '.enc'), seal(Buffer.from(JSON.stringify(data))));
+// --keep-sync: if the published data.enc is a copy saved from the site ({ sync, updated, ls, images, data }),
+// keep that wrapper (to-dos, apps and pictures saved from your phone) and only swap in the new data.
+let out = data;
+if (process.argv.includes('--keep-sync')) {
+  try {
+    const prevEnc = JSON.parse(open(fs.readFileSync(path.join(ROOT, 'data.enc'))).toString());
+    if (prevEnc && prevEnc.sync) out = { ...prevEnc, updated: data.encrypted_at, data };
+  } catch { /* no readable previous copy: publish plain data */ }
+}
+fs.writeFileSync(dataPath.replace(/\.json$/, '.enc'), seal(Buffer.from(JSON.stringify(out))));
 
 // ---- self-test ---------------------------------------------------------------
 const check = JSON.parse(open(fs.readFileSync(path.join(ROOT, 'data.enc'))).toString());
-if (check.encrypted_at !== data.encrypted_at) throw new Error('self-test failed');
+if ((check.sync ? check.data : check).encrypted_at !== data.encrypted_at) throw new Error('self-test failed');
 console.log(`✔ data.json → data.enc (${fs.statSync(path.join(ROOT, 'data.enc')).size.toLocaleString()} bytes), ${shots.length} screenshot(s) encrypted, salt ${salt.toString('hex').slice(0, 8)}…`);
