@@ -16,8 +16,8 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=11">
-  <link rel="stylesheet" href="portfolio-card.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=12">
+  <link rel="stylesheet" href="portfolio-card.css?v=2">
 </head>
 <body>
   <div class="wallpaper" aria-hidden="true" hidden>
@@ -84,14 +84,11 @@
     <div class="model-seg" id="model-seg" role="group" aria-label="Answer engine"><button type="button" data-model="openverse" class="active">OpenVerse AI · questions</button></div>
     <form class="cmdbar glass" id="cmdbar" autocomplete="off">
       <span class="cmd-glyph" aria-hidden="true">⌘</span>
-      <input id="cmd-input" type="text" placeholder="Ask a question, or try “Buy $200 of NVDA”" aria-label="Quick command" enterkeyhint="send">
+      <input id="cmd-input" type="text" placeholder="Ask OpenVerse AI about your portfolio, P&amp;L, or schedule…" aria-label="Quick command" enterkeyhint="send">
       <button type="submit" class="pill accent">Send</button>
     </form>
     <div class="cmd-chips" id="cmd-chips">
-      <button type="button" class="chip" data-cmd="Add physics homework to my list">Add a task</button>
-      <button type="button" class="chip" data-cmd="Run Halal scan">Run Halal scan</button>
-      <button type="button" class="chip" data-cmd="Make me a study guide for my Biology homework">Make a study guide</button>
-      <button type="button" class="chip" data-cmd="Open stocks">Open Stocks</button>
+      <button type="button" class="chip" data-cmd="Open portfolio">Open Portfolio</button>
     </div>
 
     <section class="widgets">
@@ -116,7 +113,7 @@
       </div>
     </section>
 
-    <section class="goal-wrap"><div class="widget glass goal-widget" id="widget-goal" aria-labelledby="goal-title"><div class="widget-head"><div class="widget-title"><span class="printer-badge">📈</span><h2 id="goal-title">Robinhood Growth Tracker</h2></div><span class="muted small">Halal swing · $10 max risk · preview only</span></div><div id="goal-body"></div></div></section>
+    <section class="goal-wrap"><div class="widget glass goal-widget" id="widget-goal" aria-labelledby="goal-title"><div class="widget-head"><div class="widget-title"><span class="printer-badge">📈</span><h2 id="goal-title">Paper Trading</h2></div><span class="muted small">Halal · $10 max risk · 3/3 committee</span></div><div id="goal-body"></div></div></section>
     <section class="printer-wrap"><div class="widget glass printer" id="widget-printer" aria-labelledby="printer-title"><div class="widget-head"><div class="widget-title"><span class="printer-badge">🖨️</span><h2 id="printer-title">FlashForge AD5X</h2></div><span class="muted small" id="printer-asof"></span></div><div id="printer-body"></div></div></section>
     <section class="mac-wrap"><div class="widget glass mac-widget" id="widget-mac" aria-labelledby="mac-title"><div class="widget-head"><div class="widget-title"><span class="printer-badge">🖥️</span><h2 id="mac-title">Mac Mini Status</h2></div><span class="muted small" id="mac-asof"></span></div><div id="mac-body"></div></div></section>
     <section class="apps" aria-labelledby="apps-title">
@@ -173,7 +170,7 @@
     <div class="sheet-backdrop" data-close></div>
     <div class="sheet-panel wide" role="dialog" aria-modal="true" aria-labelledby="stocks-title">
       <div class="sheet-head">
-        <h2 id="stocks-title"><span class="rh-logo">RH</span> Robinhood Command Center</h2>
+        <h2 id="stocks-title"><span class="rh-logo">RH</span> Portfolio</h2>
         <span class="muted small" id="stocks-asof"></span>
         <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
       </div>
@@ -181,54 +178,11 @@
         <button type="button" class="tab active" data-tab="overview" role="tab">Overview</button>
         <button type="button" class="tab" data-tab="holdings" role="tab">Holdings &amp; Watchlist</button>
         <button type="button" class="tab" data-tab="shots" role="tab">Screenshots</button>
-        <button type="button" class="tab" data-tab="ticket" role="tab">Tell Claude to Buy / Trade</button>
       </div>
       <div class="tabpanes">
         <section class="tabpane active" data-pane="overview" id="pane-overview"></section>
         <section class="tabpane" data-pane="holdings" id="pane-holdings"></section>
         <section class="tabpane" data-pane="shots" id="pane-shots"></section>
-        <section class="tabpane" data-pane="ticket" id="pane-ticket">
-          <div class="ticket-wrap">
-            <form id="ticket" class="form ticket">
-              <div class="row">
-                <label>Ticker <input id="tk-symbol" type="text" required placeholder="NVDA" maxlength="6" style="text-transform:uppercase"></label>
-                <label>Side
-                  <select id="tk-side"><option value="buy">Buy</option><option value="sell">Sell</option></select>
-                </label>
-              </div>
-              <div class="row">
-                <label>Order type
-                  <select id="tk-type"><option value="market">Market</option><option value="limit">Limit</option></select>
-                </label>
-                <label>Amount in
-                  <select id="tk-unit"><option value="dollars">Dollars ($)</option><option value="shares">Shares</option></select>
-                </label>
-              </div>
-              <div class="row">
-                <label>Amount <input id="tk-amount" type="number" min="0" step="any" required placeholder="200"></label>
-                <label id="tk-limit-wrap" hidden>Limit price <input id="tk-limit" type="number" min="0" step="any" placeholder="150.00"></label>
-              </div>
-              <label>Time in force
-                <select id="tk-tif"><option value="day">Good for day</option><option value="gtc">Good till cancelled</option></select>
-              </label>
-              <div class="form-actions">
-                <button type="submit" class="pill accent">Build command</button>
-                <a id="tk-open" class="pill" target="_blank" rel="noopener" hidden>Open in Robinhood</a>
-              </div>
-            </form>
-            <div class="ticket-out">
-              <h3>Command for Claude</h3>
-              <pre id="tk-out" class="cmd-out">Fill the ticket and press “Build command”.</pre>
-              <div class="form-actions">
-                <button type="button" class="pill accent" id="tk-copy" disabled>Copy</button>
-                <button type="button" class="pill" id="tk-share" hidden>Share to Claude</button>
-              </div>
-              <div class="safety">
-                <b>Safety rule.</b> Claude researches the order, opens Robinhood in its browser and fills the ticket up to the <b>Review Order</b> screen, then screenshots it for you. Claude never submits a trade: you press <b>Submit</b> yourself after checking the review screen.
-              </div>
-            </div>
-          </div>
-        </section>
       </div>
     </div>
   </div>
@@ -309,8 +263,8 @@
   <div id="lightbox" class="lightbox" hidden><img id="lb-img" alt="Screenshot"><div class="lb-cap" id="lb-cap"></div></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="portfolio-card.js?v=1"></script>
-  <script src="app.js?v=14"></script>
+  <script src="portfolio-card.js?v=2"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>
 

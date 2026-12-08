@@ -33,3 +33,7 @@ sync-summary.txt.log
 .backups/
 .datakey
 keys.json.bak
+
+# daily report (local)
+daily-report.txt
+morning-report.txt

@@ -3,7 +3,11 @@
 #  1. Apple Calendar sync (no Claude needed)
 #  2. FlashForge printer reading over the home network (no Claude needed)
 #  3. Claude runs the morning-sync skill for the parts that need it, WITHOUT publishing.
-# Publishing is never automatic: run ./publish.sh yourself after you check the changes.
+#  4. Horizons (+ Livetop once its login is in Keychain) straight from the websites.
+#  5. daily-refresh.js clears stale items, reads Reminders/Calendar + bot data, rebuilds the briefing.
+#  6. publish-data.sh pushes ONLY the encrypted data.enc (the owner turned daily publishing on 2026-12-08).
+#  7. Report: daily-report.txt in this folder, a Mac notification, and a short phone push (counts only) if
+#     the ntfy topic is saved in Keychain as cc-ntfy.
 set -u
 PROJECT="$HOME/Developer/ai-assistant"
 LOG="$HOME/Library/Logs/command-center-morning.log"
@@ -28,7 +32,7 @@ else
 fi
 
 # 3. Claude: Livetop, Horizons, Robinhood and the briefing. No publishing.
-PROMPT='Run the morning-sync skill for the Command Center in this folder, but do NOT run publish.sh and do not ask questions. Skip any site that is not already signed in. Never submit a trade or a school task. Skip the Hebrew class. Save the 3-bullet briefing to morning-report.txt in this folder.'
+PROMPT='Run the morning-sync skill for the Command Center in this folder, but do NOT run publish.sh and do not ask questions. Skip any site that is not already signed in. Never submit a trade or a school task. Skip the Hebrew class. Save the 3-bullet briefing to morning-report.txt in this folder. Put time-sensitive school items (event sign-ups such as the Horizons winter event, exams, schedule changes) into data.json alerts as {id,title,source,due,priority}, and new tasks you find in Gmail into todos with source gmail. Remove items that are finished or past.'
 claude -p "$PROMPT" \
   --permission-mode acceptEdits \
   --allowedTools "Read" "Write" "Edit" "Bash(node *)" "Bash(python3 *)" "Skill" \
@@ -37,7 +41,22 @@ claude -p "$PROMPT" \
 # 4. Sundays: Horizons + Livetop → Apple Calendar → publish the site, with a summary notification
 if [ "$(date +%u)" = "7" ]; then bash tools/weekly-sync.sh || echo "weekly sync failed"; fi
 
-# 5. Publish the encrypted data every morning (ciphertext only)
-if [ -x tools/publish-data.sh ] || [ -f tools/publish-data.sh ]; then bash tools/publish-data.sh || echo "publish-data failed"; else echo "tools/publish-data.sh missing (git pull first)"; fi
+# 5. School websites every day (Sunday's weekly sync above already did it)
+if [ "$(date +%u)" != "7" ]; then node tools/school-sync.js >/tmp/cc-school.json 2>>"$LOG" || echo "school sync failed"; fi
+
+# 6. Clear stale items, add Reminders/Calendar + bot data, rebuild the briefing
+node tools/daily-refresh.js || echo "daily refresh failed"
+
+# 7. Publish the encrypted data (ciphertext only)
+PUB="published"
+if [ -f tools/publish-data.sh ]; then bash tools/publish-data.sh || { PUB="publish FAILED"; echo "publish-data failed"; }; else PUB="publish skipped"; fi
+
+# 8. Report back
+{ echo "- Website: $PUB"; } >> daily-report.txt
+SUM="$(node -e 'const d=require("./data.json");const p=(d.trading_bot||{}).portfolio;const n=(d.todos||[]).filter(t=>!t.done).length;const a=(d.alerts||[]).length;const dl=(d.assignments||[]).length;console.log(`${dl} deadline(s), ${a} alert(s), ${n} to-do(s)${p?", paper "+(p.today>=0?"+":"")+p.today.toFixed(2)+" today":""}`)' 2>/dev/null)"
+osascript -e "display notification \"$SUM · $PUB\" with title \"Command Center updated\"" >/dev/null 2>&1 || true
+TOPIC="$(security find-generic-password -s cc-ntfy -w 2>/dev/null || true)"
+if [ -n "$TOPIC" ]; then curl -fsS -m 20 -H "Title: Command Center updated" --data-binary "$SUM · $PUB" "https://ntfy.sh/$TOPIC" >/dev/null 2>&1 || echo "ntfy failed"; fi
+unset TOPIC
 
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') daily run end"

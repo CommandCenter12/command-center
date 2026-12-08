@@ -309,7 +309,7 @@ function onUnlocked(data, restored) {
   state.data = stripSecrets(unwrapped || {}); state.unlocked = true;
   hideLock();
   $('#app').hidden = false;
-  renderAll();
+  renderAll(); loadLive();
   resetIdle();
   if (!restored) toast(`Welcome back, ${state.data.owner?.name || OWNER_FALLBACK}`);
 }
@@ -380,18 +380,24 @@ function allItems() {
   return items.filter(i => i.date).sort((a, b) => a.date - b.date);
 }
 const prioClass = p => p === 'high' ? 'high' : p === 'low' ? 'low' : 'med';
+function alertItems() {
+  const d = state.data || {}; const now = Date.now();
+  return [...(d.alerts || []), ...(d.important || [])].filter(x => x && x.title && (!x.expires || new Date(x.expires) > now))
+    .map(x => ({ ...x, kind: x.kind || 'alert', date: parseDate(x.due || x.start) || new Date() }));
+}
 function renderImportant() {
   const ts = todoState();
-  const items = allItems().filter(i => dayDiff(i.date) >= -2 && !(i.kind === 'assignment' && (ts.done[i.id] || i.status === 'done'))).slice(0, 6);
+  const dated = allItems().filter(i => (i.kind === 'event' ? dayDiff(i.date) >= 0 : dayDiff(i.date) >= 0 && dayDiff(i.date) <= 14) && !ts.done[i.id] && i.status !== 'done');
+  const items = [...alertItems().filter(x => !ts.done[x.id]), ...dated].sort((x, y) => (x.priority === 'high' ? 0 : 1) - (y.priority === 'high' ? 0 : 1) || x.date - y.date).slice(0, 7);
   $('#imp-count').textContent = items.length ? `${items.length} upcoming` : '';
   $('#important-list').innerHTML = items.length ? items.map(i => {
     const n = dayDiff(i.date);
     const when = `<span class="when ${n <= 0 ? 'today' : n <= 2 ? 'soon' : ''}">${esc(relDay(i.date))}<br>${i.kind === 'event' ? esc(fmtTime(i.date)) : esc(i.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))}</span>`;
     const sub = [i.course, i.location, i.source].filter(Boolean).join(' · ');
     const joinOk = i.kind === 'event' && typeof i.url === 'string' && /^https:\/\//.test(i.url);
-    const act = i.kind === 'assignment' ? `<button type="button" class="pill tiny" data-guide="${esc(i.id)}" title="Make Study Guide">📘 Study guide</button>`
+    const act = i.kind === 'alert' ? (i.source ? `<span class="tag gray">${esc(i.source)}</span>` : '') : i.kind === 'assignment' ? `<button type="button" class="pill tiny" data-guide="${esc(i.id)}" title="Make Study Guide">📘 Study guide</button>`
       : joinOk ? `<a class="pill tiny" href="${esc(i.url)}" target="_blank" rel="noopener" title="Open the meeting link">🎥 Join</a>` : '';
-    return `<li><span class="bar ${i.kind === 'event' ? 'event' : prioClass(i.priority)}"></span>${when}<div class="body"><div class="title">${esc(i.title)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div><div class="acts">${act}</div></li>`;
+    return `<li><span class="bar ${i.kind === 'event' ? 'event' : i.kind === 'alert' ? 'alert' : prioClass(i.priority)}"></span>${when}<div class="body"><div class="title">${esc(i.title)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div><div class="acts">${act}</div></li>`;
   }).join('') : '<li class="empty">Nothing urgent. Enjoy the calm ☀️</li>';
 }
 function todoState() { const s = lsGet(LS.todo, null); return s && typeof s === 'object' ? { done: s.done || {}, custom: s.custom || [], removed: s.removed || {} } : { done: {}, custom: [], removed: {} }; }
@@ -400,7 +406,8 @@ function allTodos() {
   (d.todos || []).forEach(t => base.push({ ...t, source: 'data' }));
   (d.assignments || []).forEach(a => { if (!(d.todos || []).some(t => t.id === a.id)) base.push({ id: a.id, title: a.title, due: a.due, priority: a.priority, course: a.course, kind: 'assignment', source: 'assignment', done: a.status === 'done' }); });
   ts.custom.forEach(c => base.push({ ...c, source: 'custom' }));
-  return base.filter(t => !ts.removed[t.id]).map(t => ({ ...t, done: !!ts.done[t.id] || t.done === true, dueDate: parseDate(t.due) }))
+  const weekAgo = Date.now() - 7 * 864e5, dayAgo = Date.now() - 864e5;
+  return base.filter(t => !ts.removed[t.id]).filter(t => { const dd = parseDate(t.due); if (t.source !== 'custom' && dd && dd < weekAgo) return false; const doneAt = ts.done[t.id]; return !(typeof doneAt === 'number' && doneAt < dayAgo); }).map(t => ({ ...t, done: !!ts.done[t.id] || t.done === true, dueDate: parseDate(t.due) }))
     .sort((a, b) => (a.done - b.done) || ((a.dueDate || 8.64e15) - (b.dueDate || 8.64e15)));
 }
 function renderTodo() {
@@ -441,17 +448,31 @@ $('#todo-add').addEventListener('submit', e => { e.preventDefault(); const t = $
 document.addEventListener('click', e => { const b = e.target.closest('[data-guide]'); if (b) { e.preventDefault(); requestStudyGuide(b.dataset.guide); } });
 
 /* ---------------------------------------------------------------- briefing */
+function briefingFresh(d) { const t = parseDate((d.briefing && d.briefing.date) || d.generated_at); return !!t && dayDiff(t) === 0; }
+function autoBriefingText() {
+  const ts = todoState(); const tb = bot() || {}; const p = tb.portfolio;
+  const due = allItems().filter(i => i.kind === 'assignment' && dayDiff(i.date) >= 0 && dayDiff(i.date) <= 3 && !ts.done[i.id]).length;
+  const ev = allItems().filter(i => i.kind === 'event' && dayDiff(i.date) === 0).length;
+  const parts = [`${due ? due + ' deadline' + (due > 1 ? 's' : '') + ' in the next 3 days' : 'No deadlines in the next 3 days'}${ev ? `, ${ev} event${ev > 1 ? 's' : ''} today` : ''}.`];
+  if (p) parts.push(`Paper portfolio ${money(p.equity)} (${p.today >= 0 ? '+' : ''}${money(p.today)} today).`);
+  const sc = (liveStatus && liveStatus.last_scan) || tb.last_scan; if (sc && sc.verdict) parts.push(`Last bot scan: ${sc.verdict}.`);
+  return parts.join(' ');
+}
 function renderBriefing() {
-  const d = state.data || {}; const b = d.briefing || {};
-  $('#briefing-text').textContent = b.text || 'No briefing yet — run /morning-sync in Claude to generate one.';
-  $('#briefing-time').textContent = d.generated_at ? 'Synced ' + relTime(d.generated_at) : '';
+  const d = state.data || {}; const fresh = briefingFresh(d); const b = fresh ? (d.briefing || {}) : {};
+  $('#briefing-text').textContent = b.text || autoBriefingText();
+  $('#briefing-time').textContent = fresh && d.generated_at ? 'Synced ' + relTime(d.generated_at) : 'Live summary';
   const ts = todoState();
-  const prios = (b.priorities && b.priorities.length) ? b.priorities : allTodos().filter(t => !t.done).slice(0, 3).map(t => t.title);
+  const prios = [...new Set(((b.priorities && b.priorities.length) ? b.priorities : allTodos().filter(t => !t.done).slice(0, 3).map(t => t.title)).map(String))].slice(0, 3);
   $('#brief-priorities').innerHTML = prios.length ? prios.map((p, i) => `<li><span class="tag ${i === 0 ? 'red' : i === 1 ? 'orange' : 'blue'}">${i + 1}</span><span>${esc(p)}</span></li>`).join('') : '<li class="muted">Nothing queued</li>';
   const dl = allItems().filter(i => i.kind === 'assignment' && dayDiff(i.date) >= 0 && dayDiff(i.date) <= 10 && !ts.done[i.id]).slice(0, 4);
   $('#brief-deadlines').innerHTML = dl.length ? dl.map(i => `<li><span class="tag ${dayDiff(i.date) <= 1 ? 'red' : dayDiff(i.date) <= 3 ? 'orange' : 'gray'}">${esc(relDay(i.date))}</span><span>${esc(i.title)}${i.course ? ` <span class="muted">· ${esc(i.course)}</span>` : ''}</span></li>`).join('') : '<li class="muted">No deadlines in the next 10 days</li>';
-  const st = (b.stock_items && b.stock_items.length) ? b.stock_items.map(s => `<li><span class="tag purple">${esc(s.ticker || '')}</span><span>${esc(s.text || s)}</span></li>`) : stockRows().filter(r => actionFor(r) !== 'HOLD' && actionFor(r) !== 'WATCH').slice(0, 4).map(r => `<li><span class="tag ${actionColor(actionFor(r))}">${esc(actionFor(r))}</span><span>${esc(r.ticker)} ${esc(money(r.price))} · ${esc(signalFor(r).label)}</span></li>`);
-  $('#brief-stocks').innerHTML = st.length ? st.join('') : '<li class="muted">No stock action items. Open Stocks for levels and signals.</li>';
+  const tbb = bot() || {}; const tp = tbb.portfolio;
+  const st = (b.stock_items && b.stock_items.length) ? b.stock_items.map(s => `<li><span class="tag purple">${esc(s.ticker || '')}</span><span>${esc(s.text || s)}</span></li>`) : [
+    ...(tp ? [`<li><span class="tag ${tp.today >= 0 ? 'green' : 'red'}">P&amp;L</span><span>Paper ${esc(money(tp.equity))} · ${tp.today >= 0 ? '+' : ''}${esc(money(tp.today))} today</span></li>`] : []),
+    ...((tp && tp.positions) || []).slice(0, 2).map(x => `<li><span class="tag blue">${esc(x.ticker)}</span><span>${esc(String(x.qty))} sh · stop ${esc(money(x.stop))}</span></li>`),
+    ...(tbb.watchlist || []).filter(w => w.day_change_pct != null && w.day_change_pct <= -2).slice(0, 2).map(w => `<li><span class="tag orange">${esc(w.ticker)}</span><span>${esc(pct(w.day_change_pct))} dip · committee check</span></li>`)];
+  $('#brief-stocks').innerHTML = st.length ? st.join('') : '<li class="muted">No bot updates yet. Open Portfolio for the paper account.</li>';
 }
 
 /* -------------------------------------------------------------------- apps */
@@ -610,33 +631,51 @@ function openStocks() { openSheet($('#sheet-stocks')); renderStocks(); switchTab
 function switchTab(name) { $$('#stocks-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name)); $$('#sheet-stocks .tabpane').forEach(p => p.classList.toggle('active', p.dataset.pane === name)); if (name === 'shots') loadScreenshots(); }
 $('#stocks-tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) switchTab(t.dataset.tab); });
 function renderStocks() {
-  const s = (state.data && state.data.stocks) || {}; const sum = s.summary || {};
-  $('#stocks-asof').textContent = s.as_of ? 'As of ' + relTime(s.as_of) : '';
-  const stats = [
-    ['Portfolio value', money(sum.total_value || 0), sum.day_change != null ? `<span class="${sum.day_change >= 0 ? 'up' : 'down'}">${money(sum.day_change)} today</span>` : ''],
-    ['Cash', money(sum.cash || 0), sum.unsettled ? `${money(sum.unsettled)} unsettled` : ''],
-    ['Buying power', money(sum.buying_power || 0), ''],
-    ['Realized P&amp;L (YTD)', `<span class="${(sum.realized_ytd || 0) >= 0 ? 'up' : 'down'}">${money(sum.realized_ytd || 0)}</span>`, sum.realized_ytd_pct != null ? pct(sum.realized_ytd_pct) : ''],
-    ['Realized P&amp;L (90d)', `<span class="${(sum.realized_90d || 0) >= 0 ? 'up' : 'down'}">${money(sum.realized_90d || 0)}</span>`, sum.trades_90d != null ? `${sum.trades_90d} closing trades` : ''],
-  ];
-  const accounts = (s.accounts || []).map(a => `<div class="kv"><span>${esc(a.label)} ••••${esc(a.last4 || '')}</span><b>${money(a.value || 0)}</b></div>`).join('');
-  const trades = (s.recent_trades || []).slice(0, 12).map(t => `<li><span class="muted">${esc(t.date)}</span><span class="${t.side === 'buy' ? 'up' : 'down'}">${esc(String(t.side).toUpperCase())}</span><span><b>${esc(t.ticker)}</b> ${esc(num(t.qty, +t.qty % 1 ? 4 : 0))} @ ${money(t.price)}</span><span class="${(t.realized || 0) >= 0 ? 'up' : 'down'}">${t.realized != null ? money(t.realized) : ''}</span></li>`).join('');
-  const rows = stockRows();
-  const act = rows.filter(r => actionFor(r) !== 'HOLD' && actionFor(r) !== 'WATCH');
+  const s = (state.data && state.data.stocks) || {}; const sum = s.summary || {}; const tb = bot();
+  const asof = [s.as_of, tb && tb.portfolio_synced_at, liveStatus && liveStatus.updated_at].filter(Boolean).sort().pop();
+  $('#stocks-asof').textContent = asof ? 'As of ' + relTime(asof) : '';
   $('#pane-overview').innerHTML = `
     <div id="bot-portfolio"></div>
-    <div class="stats">${stats.map(([k, v, d]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join('')}</div>
-    ${goalHtml(sum)}<div class="twocol">
-      <div class="box"><h3>Recent trades</h3>${trades ? `<ul class="trades">${trades}</ul>` : '<p class="muted small">No trades in the window.</p>'}</div>
-      <div>
-        <div class="box" style="margin-bottom:12px"><h3>Accounts</h3>${accounts || '<p class="muted small">No account data</p>'}</div>
-        <div class="box"><h3>Action items</h3>${act.length ? act.map(r => `<div class="kv"><span><b>${esc(r.ticker)}</b> <span class="tag ${actionColor(actionFor(r))}">${esc(actionFor(r))}</span></span><span class="muted small">${esc(signalFor(r).label)}</span></div>`).join('') : '<p class="muted small">No action tags set. Tag any ticker in Holdings &amp; Watchlist.</p>'}</div>
-      </div>
+    ${rhAccountHtml(sum, s)}
+    <div class="ov-grid">
+      <div class="box">${scanStatusHtml(tb)}${watchlistHtml(tb, s)}</div>
+      <div class="box">${rulesHtml(tb)}</div>
     </div>
-    ${s.notes ? `<div class="box" style="margin-top:12px"><h3>Sync notes</h3><p class="small" style="margin:0;white-space:pre-wrap">${esc(s.notes)}</p></div>` : ''}
-    <p class="disclaimer">${esc(s.disclaimer || 'Signals are mechanical descriptions of price vs. moving averages, RSI and recent ranges. Analyst targets are third-party data. Nothing here is investment advice — you decide every trade.')}</p>`;
-  if (window.BotPortfolio) window.BotPortfolio.render($('#bot-portfolio'), bot());
+    <p class="disclaimer">Paper trading until the go-live check passes. Signals are mechanical, not investment advice.</p>`;
+  if (window.BotPortfolio) window.BotPortfolio.render($('#bot-portfolio'), tb);
   renderHoldings();
+}
+/* Real Robinhood account: one quiet line instead of a wall of $0.00 tiles. */
+function rhAccountHtml(sum, s) {
+  const v = +sum.total_value || 0;
+  if (!v) return `<div class="rh-line muted small">Robinhood account: ${money(0)} (not funded yet). The bot trades on paper above until go-live.</div>`;
+  const day = sum.day_change != null ? ` · <span class="${sum.day_change >= 0 ? 'up' : 'down'}">${money(sum.day_change)} today</span>` : '';
+  return `<div class="rh-line small">Robinhood account <b>${money(v)}</b>${day} · cash ${money(sum.cash || 0)}${s.as_of ? ` <span class="muted">· ${esc(relTime(s.as_of))}</span>` : ''}</div>`;
+}
+function scanStatusHtml(tb) {
+  const st = liveStatus || {}; const sc = (tb && tb.last_scan && (!st.last_scan || (tb.last_scan.at || '') >= (st.last_scan.at || ''))) ? tb.last_scan : (st.last_scan || {});
+  const up = st.updated_at ? (Date.now() - new Date(st.updated_at)) < 30 * 60e3 : null;
+  const dot = up == null ? '' : `<span class="dot ${up ? 'ok' : 'bad'}"></span>${up ? 'Bot online' : 'Bot offline'} · `;
+  const verdict = sc.verdict || '—'; const buying = /BUY/i.test(verdict) && !/NO TRADE/i.test(verdict);
+  return `<h3>Scan status</h3><div class="scan-line"><span class="tag ${buying ? 'green' : 'gray'}">${esc(verdict)}</span>
+    <span class="small muted">${dot}last scan ${sc.at ? esc(relTime(sc.at)) : esc([sc.date, sc.time_et && sc.time_et + ' ET'].filter(Boolean).join(' ') || 'not yet')} · scans 11:45 &amp; 1:30 PM ET</span></div>`;
+}
+function watchlistHtml(tb, s) {
+  const list = (tb && tb.watchlist && tb.watchlist.length ? tb.watchlist : (s.watchlist || [])).slice(0, 10);
+  if (!list.length) return '<p class="small muted">Watchlist is empty.</p>';
+  return `<h3 style="margin-top:12px">Watchlist</h3><ul class="wl">${list.map(w => {
+    const ch = w.day_change_pct; return `<li><b>${esc(w.ticker)}</b><span>${w.price != null ? money(w.price) : '—'}</span><span class="${ch == null ? 'muted' : ch >= 0 ? 'up' : 'down'}">${ch == null ? '' : pct(ch)}</span><span class="small muted">${esc(w.status || w.action || '')}</span></li>`; }).join('')}</ul>`;
+}
+const RULES = [
+  ['Halal first', 'AAOIFI screen on every ticker (business, debt &lt; 30%, cash &lt; 30%, impure income &lt; 5%). Unverified = skip.'],
+  ['$10 max risk', 'Position size is set so a stop-out loses $10 or less. No margin.'],
+  ['3-Investor Committee', 'Buys need a unanimous 3/3 vote. The Risk Guardian can veto any trade.'],
+  ['−2% Dip Analyzer', 'Looks at quality names that drop 2% or more and only buys a dip the committee approves.'],
+  ['Broker-side stop-loss', 'Every position gets a stop held at the broker, so it protects even if the Mac is off.'],
+];
+function rulesHtml(tb) {
+  const rules = (tb && Array.isArray(tb.rules) && tb.rules.length) ? tb.rules.map(r => [r.name, esc(r.text)]) : RULES;
+  return `<h3>Rules</h3><ul class="rules">${rules.map(([k, v]) => `<li><b>${esc(k)}</b><span>${v}</span></li>`).join('')}</ul>`;
 }
 function renderHoldings() {
   const rows = stockRows();
@@ -667,58 +706,30 @@ function detailHtml(r) {
     <div><h4>Analysts</h4>${kv('Buy / Hold / Sell', A.buy != null ? `${A.buy} / ${A.hold} / ${A.sell}` : null)}${kv('Avg target', A.target_mean ? `${money(A.target_mean)} <span class="${up >= 0 ? 'up' : 'down'}">(${pct(up)})</span>` : null)}${kv('Target range', A.target_low ? `${money(A.target_low)} – ${money(A.target_high)}` : null)}${kv('P/E', r.pe != null ? num(r.pe, 1) : null)}${kv('Market cap', r.market_cap ? fmtCap(r.market_cap) : null)}</div>
     <div><h4>Catalysts &amp; plan</h4>${(r.catalysts || []).length ? `<ul class="plain small">${r.catalysts.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : '<p class="muted small">No catalysts listed.</p>'}
       <textarea class="plan-note" data-note="${esc(r.ticker)}" placeholder="Your plan for ${esc(r.ticker)} (entry, target, stop)…">${esc(noteFor(r))}</textarea>
-      <div class="form-actions"><button type="button" class="pill tiny accent" data-ticket="${esc(r.ticker)}">Build order ticket</button><a class="pill tiny" target="_blank" rel="noopener" href="https://robinhood.com/stocks/${esc(r.ticker)}">Open on Robinhood</a></div></div>
+      <div class="form-actions"><a class="pill tiny" target="_blank" rel="noopener" href="https://robinhood.com/stocks/${esc(r.ticker)}">Open on Robinhood</a></div></div>
   </div>`;
 }
 /* Trading-bot alignment: rules and scans come from ~/trading-bot (CLAUDE.md + journal), synced into data.trading_bot. */
 const BOT_RULES = { budget: 500, max_risk: 10, min_rr: 2, window_et: '11:30 AM – 2:30 PM ET' };
-const bot = () => (state.data && state.data.trading_bot) || null;
-function goalHtml(sum) {
-  const g = (state.data && state.data.goal) || {}; const b = bot() || {}; const ex = b.expectancy || {};
-  const start = g.start_balance ?? BOT_RULES.budget, target = g.monthly_profit_goal ?? 1000;
-  const cur = +(g.current_balance ?? sum.total_value ?? 0);
-  const made = +(g.month_realized ?? 0);
-  const done = Math.max(0, Math.min(100, made / target * 100));
-  const fund = cur < start;
-  const winner = BOT_RULES.max_risk * BOT_RULES.min_rr;
-  const note = fund ? `Deposit ${money(start - cur)} into the MCP portfolio to start the ${money(start, 0)} plan.`
-    : `${money(target, 0)}/month on ${money(cur, 0)} is a ${Math.round(target / Math.max(cur, 1) * 100)}% monthly return. At ${money(BOT_RULES.max_risk, 0)} max risk a 2:1 winner makes about ${money(winner, 0)} (${(winner / target * 100).toFixed(0)}% of the goal), so the goal isn't reachable without more capital. The rules never raise risk to chase it.`;
-  return `<div class="box goal-box"><h3>${money(target, 0)}/month goal · ${money(cur, 0)} account</h3>
-    <div class="kv"><span>Realized this month</span><b class="${made >= 0 ? 'up' : 'down'}">${money(made)}</b></div>
-    <div class="bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(done)}"><div class="bar-fill" style="width:${done.toFixed(1)}%"></div></div>
-    <div class="small muted">${done.toFixed(1)}% of ${money(target, 0)}. ${esc(note)}</div>
-    ${ex.weekly_low != null ? `<div class="kv" style="margin-top:8px"><span>Realistic expectancy</span><b>${money(ex.weekly_low, 0)}–${money(ex.weekly_high, 0)}/week · ${money(ex.monthly_low, 0)}–${money(ex.monthly_high, 0)}/month</b></div>` : ''}
-    ${swingPlanHtml()}</div>`;
-}
-function swingPlanHtml() {
-  const b = bot();
-  const rules = `<ul class="plain small rules-list">
-      <li><b>Halal gate first</b> (AAOIFI): permissible business, debt &lt; 30% and cash &lt; 30% of market cap, non-permissible income &lt; 5%. Unverified = reject.</li>
-      <li><b>${money(BOT_RULES.budget, 0)} cash, no margin, whole shares.</b> Max loss ${money(BOT_RULES.max_risk, 0)} per trade (2%). Reward:risk ≥ ${BOT_RULES.min_rr}:1. Hard stop on every trade.</li>
-      <li><b>Swing, not day trade:</b> hold overnight or longer, so no PDT round trips. Buy window ${BOT_RULES.window_et}.</li>
-      <li><b>Insiders:</b> block heavy CEO/insider selling or bad news; prefer open-market insider buying.</li>
-      <li><b>Preview only.</b> Claude scores and previews. You say YES and place the order yourself.</li></ul>`;
-  if (!b) return `<div class="goal-plan"><h3>Halal swing plan</h3>${rules}<p class="small muted">No trading-bot scan synced yet. Tap “Run Halal scan”.</p></div>`;
-  const s = b.last_scan || {};
-  const buying = /BUY/i.test(s.verdict || '') && !/NO TRADE/i.test(s.verdict || '');
-  const rows = (b.watchlist || []).map(w => `<tr>
-      <td><b>${esc(w.ticker)}</b>${w.priority ? ' <span class="tag green">priority</span>' : ''}<div class="sub">${esc(w.status || 'WATCH')}</div></td>
-      <td>${money(w.price)}<div class="sub">ATR ${num(w.atr_pct, 1)}%</div></td>
-      <td>${money(w.entry)} / <span class="down">${money(w.stop)}</span> / <span class="up">${money(w.target)}</span><div class="sub">${esc(String(w.qty))} sh · ${money(w.qty * w.entry, 0)}</div></td>
-      <td><span class="up">+${money(w.reward)}</span> / <span class="down">−${money(w.risk)}</span><div class="sub">${num(w.goal_pct, 2)}% of goal</div></td>
-      <td class="small">${esc(w.insider || '')}</td></tr>`).join('');
-  const rejects = Object.entries(b.rejected || {}).map(([t, why]) => `<b>${esc(t)}</b> ${esc(why)}`).join(' · ');
-  return `<div class="goal-plan"><h3>Halal swing plan</h3>
-    <div class="verdict ${buying ? 'buy' : 'hold'}"><b>${esc(s.verdict || '—')}</b><span class="small">${esc(s.reason || '')}</span><span class="small muted">Scan ${s.at ? esc(relTime(s.at)) : '—'}${s.universe ? ` · ${esc(String(s.universe))} scanned → ${esc(String(s.halal_pass))} Halal pass` : ''}</span></div>
-    ${rows ? `<div class="tbl-wrap"><table class="hold swing"><thead><tr><th>Watching</th><th>Price</th><th>Entry / stop / target</th><th>+$ / −$</th><th>Insiders</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="small muted">Nothing on the watchlist.</p>'}
-    ${rejects ? `<p class="small muted" style="margin-top:8px">Rejected: ${rejects}</p>` : ''}
-    ${(b.events || []).length ? `<h4 style="margin:12px 0 4px">This week</h4><ul class="plain small">${b.events.map(e => `<li><b>${esc(e.when)}</b> ${esc(e.what)}</li>`).join('')}</ul>` : ''}
-    <details class="small" style="margin-top:8px"><summary>Rules</summary>${rules}</details>
-    <p class="disclaimer">Plans are conditional: each needs a pullback that holds and a bounce confirmed inside the window. The Halal screen is a filter, not a fatwa. Not investment advice. You place every order.</p></div>`;
+const bot = () => {
+  const a = (state.data && state.data.trading_bot) || null, b = liveBot;
+  if (!b) return a; if (!a) return b;
+  return (b.portfolio_synced_at || '') > (a.portfolio_synced_at || '') ? { ...a, ...b } : a;
+};
+let liveStatus = null, liveBot = null;
+/* Public heartbeat (status.json, no personal data) + optional encrypted bot.enc on the "status" branch. */
+async function loadLive() {
+  const { owner, repo } = syncRepo(); const base = `https://raw.githubusercontent.com/${owner}/${repo}/status/`;
+  try { const r = await fetch(base + 'status.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) liveStatus = await r.json(); } catch { /* offline */ }
+  try {
+    const r = await fetch(base + 'bot.enc?t=' + Date.now(), { cache: 'no-store' });
+    if (r.ok) { const buf = await r.arrayBuffer(); const { salt } = parseEnc(buf); const key = await keyForSalt(salt); liveBot = JSON.parse(dec.decode(await decryptBuf(buf, key))); }
+  } catch { /* not published yet, or other key */ }
+  if (state.unlocked) { renderBriefing(); renderImportant(); if ($('#sheet-stocks').classList.contains('open')) renderStocks(); }
 }
 function fmtCap(n) { n = +n; if (n >= 1e12) return '$' + (n / 1e12).toFixed(2) + 'T'; if (n >= 1e9) return '$' + (n / 1e9).toFixed(1) + 'B'; if (n >= 1e6) return '$' + (n / 1e6).toFixed(0) + 'M'; return money(n, 0); }
 $('#pane-holdings').addEventListener('click', e => {
-  if (e.target.closest('select, textarea, a, button')) { const b = e.target.closest('[data-ticket]'); if (b) { prefillTicket({ symbol: b.dataset.ticket }); switchTab('ticket'); } return; }
+  if (e.target.closest('select, textarea, a, button')) { return; }
   const tr = e.target.closest('tr.main'); if (!tr) return;
   const d = $(`tr.detail[data-for="${tr.dataset.t}"]`); if (d) d.hidden = !d.hidden;
 });
@@ -742,30 +753,6 @@ $('#pane-shots').addEventListener('click', e => { const img = e.target.closest('
 $('#lightbox').addEventListener('click', () => { $('#lightbox').hidden = true; });
 
 /* ------------------------------------------------------------ order ticket */
-function prefillTicket(o) {
-  if (o.symbol) $('#tk-symbol').value = o.symbol.toUpperCase();
-  if (o.side) $('#tk-side').value = o.side;
-  if (o.type) $('#tk-type').value = o.type;
-  if (o.unit) $('#tk-unit').value = o.unit;
-  if (o.amount) $('#tk-amount').value = o.amount;
-  if (o.limit) $('#tk-limit').value = o.limit;
-  $('#tk-limit-wrap').hidden = $('#tk-type').value !== 'limit';
-  openSheet($('#sheet-stocks')); if (!$('#pane-overview').innerHTML) renderStocks();
-  if (o.build) buildTicket();
-}
-$('#tk-type').addEventListener('change', e => { $('#tk-limit-wrap').hidden = e.target.value !== 'limit'; });
-function buildTicket() {
-  const sym = $('#tk-symbol').value.trim().toUpperCase(); const side = $('#tk-side').value; const type = $('#tk-type').value; const unit = $('#tk-unit').value; const amt = +$('#tk-amount').value; const lim = +$('#tk-limit').value; const tif = $('#tk-tif').value;
-  if (!sym || !amt) { toast('Enter a ticker and an amount'); return; }
-  const qty = unit === 'dollars' ? money(amt) + ' worth' : `${amt} share${amt === 1 ? '' : 's'}`;
-  const text = `Prepare a Robinhood ${side.toUpperCase()} order for ${sym}: ${type} order, ${qty}${type === 'limit' && lim ? `, limit price ${money(lim)}` : ''}, ${tif === 'gtc' ? 'good till cancelled' : 'good for the day'}.\n\nFirst give me a quick read on ${sym} (price vs. 50/200-day averages, RSI, next earnings, analyst range). Then open Robinhood in the built-in browser, fill this ticket up to the Review Order screen, screenshot it for me, and STOP there. Do not press Submit — I will press it myself.`;
-  $('#tk-out').textContent = text; $('#tk-copy').disabled = false; $('#tk-share').hidden = !navigator.share;
-  const open = $('#tk-open'); open.href = `https://robinhood.com/stocks/${sym}`; open.hidden = false;
-  return text;
-}
-$('#ticket').addEventListener('submit', e => { e.preventDefault(); buildTicket(); });
-$('#tk-copy').addEventListener('click', async () => { await copyText($('#tk-out').textContent); });
-$('#tk-share').addEventListener('click', () => navigator.share({ title: 'Trade command for Claude', text: $('#tk-out').textContent }).catch(() => {}));
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copied — paste it to Claude'); } catch { toast('Select the text and copy it manually'); } }
 
 /* ------------------------------------------------------------ study guides */
@@ -823,18 +810,14 @@ $('#cmd-share').addEventListener('click', () => navigator.share({ title: 'For Cl
 function runCommand(raw) {
   const t = raw.trim(); if (!t) return; const l = t.toLowerCase(); let m;
   if ((m = t.match(/^(?:add|remind me to|todo:?|task:?)\s+(.+?)(?:\s+to my (?:list|to-?do(?: list)?|reminders|tasks))?\.?$/i))) { addTodo(cap(m[1].trim())); toast('Added to your list'); return; }
-  if (/^(run\s+)?(halal|swing|trading[- ]bot)\s+scan/.test(l)) { openCommand(HALAL_SCAN_CMD, 'Run Halal scan'); return; }
-  if (/^buy\b/.test(l)) toast('Manual ticket: run the Halal scan first so it\'s screened and sized to $10 max risk', 4200);
-  if ((m = l.match(/^(buy|sell)\s+\$\s?([\d,.]+)\s*(?:(?:worth\s+)?of\s+)?([a-z.]{1,6})\b(?:.*?limit\s+\$?([\d.]+))?/))) { prefillTicket({ side: m[1], unit: 'dollars', amount: m[2].replace(/,/g, ''), symbol: m[3], type: m[4] ? 'limit' : 'market', limit: m[4], build: true }); switchTab('ticket'); return; }
-  if ((m = l.match(/^(buy|sell)\s+([\d.]+)\s+(?:shares?\s+(?:of\s+)?)?([a-z.]{1,6})\b(?:.*?limit\s+\$?([\d.]+))?/))) { prefillTicket({ side: m[1], unit: 'shares', amount: m[2], symbol: m[3], type: m[4] ? 'limit' : 'market', limit: m[4], build: true }); switchTab('ticket'); return; }
-  if ((m = l.match(/^(buy|sell)\s+([a-z.]{1,6})\b/))) { prefillTicket({ side: m[1], symbol: m[2] }); switchTab('ticket'); return; }
+  if (/^(buy|sell)\b/.test(l)) { toast('The bot decides trades itself (Halal gate, $10 max risk, 3/3 committee). Asking OpenVerse AI instead.', 4200); askOpenVerse(t); return; }
   if (/^(make|create|give|write)( me)?( a| an)? (personal )?(test|quiz)\b/.test(l)) { generateTest(t.replace(/^(make|create|give|write)( me)?( a| an)? (personal )?(test|quiz)\b\s*(on|about|for)?\s*/i, '') || 'my recent class work'); return; }
   if (/study guide/.test(l)) {
     const a = ((state.data && state.data.assignments) || []).find(x => l.includes((x.course || '').toLowerCase()) && x.course) ;
     openCommand(a ? studyGuideCommand(a) : t + '\n\n(Use the /morning-sync study-guide procedure: open HMH Ed, read the matching chapter, write a 9th-grade study guide, save it to data.json and run ./publish.sh.)', 'Make Study Guide'); return;
   }
   if ((m = l.match(/^(?:open|launch|go to)\s+(.+)/))) { const name = m[1].trim(); const a = allApps().find(x => x.name.toLowerCase().includes(name) || x.id === name); if (a) { if (a.builtin) openBuiltin(a.builtin); else window.open(safeUrl(a.url), '_blank', 'noopener'); return; } }
-  if (/^(stocks|portfolio|robinhood)/.test(l)) { openStocks(); return; }
+  if (/^(open\s+)?(stocks|portfolio|robinhood|paper)/.test(l)) { openStocks(); return; }
   if (/^lock/.test(l)) { lockNow(); return; }
   if ((m = l.match(/^(dark|light|auto) (?:mode|theme)/))) { lsSet(LS.theme, m[1]); applyTheme(); return; }
   if (/^(settings|preferences)/.test(l)) { openSettings(); return; }
@@ -927,6 +910,7 @@ async function askOpenVerse(q) {
 $('#printer-save').addEventListener('click', () => { lsSet(PRINTER_KEY, { ip: $('#printer-ip').value.trim(), check: $('#printer-check').value.trim(), filament: $('#printer-filament').value.trim() }); renderPrinter(); toast('Printer settings saved'); });
 $('#openverse-save').addEventListener('click', () => { const k = $('#openverse-key').value.trim(); if (!k) return; lsSet(LS.gemini, k); $('#openverse-key').value = ''; toast('OpenVerse AI key saved in this browser'); });
 $('#cmd-chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) runCommand(c.dataset.cmd); });
+$('#goal-body').addEventListener('click', e => { if (e.target.closest('#pt-open')) openStocks(); });
 
 /* ---------------------------------------------------------------- settings */
 function openSettings() { openSheet($('#sheet-settings')); renderSettings(); }
@@ -1075,9 +1059,14 @@ $('#printer-body').addEventListener('click', async e => {
   finally { b.disabled = false; pollPrinter(); }
 });
 function renderGoalWidget() {
-  const s = (state.data && state.data.stocks) || {}; const n = +(s.day_trades_5d || 0);
-  $('#goal-body').innerHTML = goalHtml({ total_value: (s.summary || {}).total_value }) +
-    `<div class="box" style="margin-top:12px"><h3>PDT counter (5 business days)</h3><div class="kv"><span>Day trades used</span><b class="${n >= 3 ? 'down' : ''}">${n} of 3</b></div><p class="small muted" style="margin:6px 0 0">${n >= 3 ? 'Limit reached. Another same-day round trip would flag the account.' : 'Accounts under $25,000 may make 3 day trades per rolling 5 business days. The swing plan holds overnight, so it shouldn\'t use any.'}</p></div>`;
+  const tb = bot(); const p = tb && tb.portfolio; const ex = (tb && tb.experiment) || {}; const rd = tb && tb.readiness;
+  const sign = n => (n >= 0 ? '+' : '') + money(n);
+  $('#goal-body').innerHTML = p ? `<div class="pt-mini">
+      <div><div class="muted small">Paper portfolio</div><div class="pt-val">${money(p.equity)}</div>
+        <div class="small"><span class="${p.today >= 0 ? 'up' : 'down'}">${sign(p.today)} today</span> · <span class="${p.overall >= 0 ? 'up' : 'down'}">${sign(p.overall)} overall</span></div></div>
+      <div class="small"><div>Cash <b>${money(p.cash)}</b></div><div>${ex.days_left != null ? `<b>${esc(ex.days_left)}</b> days left in the test` : esc(ex.label || '')}</div><div>Go-live: <b class="${rd && rd.ready ? 'up' : ''}">${esc(rd ? rd.verdict : '—')}</b></div></div>
+      <button type="button" class="pill accent" id="pt-open">Open Portfolio</button></div>`
+    : '<p class="small muted" style="margin:0">Paper trading data arrives with the next bot sync.</p>';
 }
 function renderAll() { renderGoalWidget(); renderPrinter(); renderMacStatus(); renderHeader(); renderBriefing(); renderImportant(); renderTodo(); renderApps(); if ($('#sheet-stocks').classList.contains('open')) renderStocks(); }
 setInterval(() => { tickClock(); if (state.unlocked) renderHeader(); }, 15000);
@@ -1199,6 +1188,7 @@ async function refreshRemote() {
   finally { refreshing = false; }
 }
 setInterval(refreshRemote, REFRESH_MS);
+setInterval(() => { if (state.unlocked) loadLive(); }, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !state.unlocked) return;
   refreshRemote(); fetchMacStatus(); checkAppUpdate();
@@ -1272,7 +1262,6 @@ async function init() {
   showLock('unlock');
 }
 init();
-})();
 
 /* ------------------------------------------------ collapsible sections */
 const FOLD_KEY = 'cc.folded';
@@ -1292,3 +1281,4 @@ function initFolds() {
   });
 }
 initFolds();
+})();

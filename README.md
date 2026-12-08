@@ -49,12 +49,10 @@ browser after the lock screen.
 3. **Stocks** → Holdings & Watchlist shows price vs 50/200-day averages, RSI, 20/60-day and 52-week
    levels, analyst targets and earnings dates. Action tags (`WATCH / HOLD / BUY MORE / SET LIMIT ORDER /
    TRIM`) and plan notes are yours and stay in this browser.
-4. **Tell Claude to Buy / Trade** builds the exact instruction for Claude. Claude fills the Robinhood
-   ticket up to **Review Order**, screenshots it, and stops. **You** press Submit.
-5. The quick-command bar understands `Add … to my list`, `Buy $200 of NVDA`, `Buy 3 shares of AMD limit
-   500`, `Make me a study guide for …`, `Open <app>`, `Lock`, `Dark mode`. Anything else is copied as a
-   message for Claude.
-
+4. **Portfolio** shows the bot's paper-trading account (chart with 24H/1D/1W/1M + SPY, P&L, positions, committee votes),
+   the 30-day experiment countdown, go-live readiness, scan status, watchlist and the rules. The page never places orders.
+5. The command bar asks OpenVerse AI (portfolio and P&L questions are answered instantly from the synced bot data).
+   It also understands `Open portfolio`, `Add … to my list`, `Open <app>`, `Lock`, `Dark mode`.
 ## Syncing (what `/morning-sync` does)
 
 ```bash
@@ -77,3 +75,11 @@ python3 -m http.server 8765
 ```
 
 Then open http://localhost:8765 (biometrics need a secure context: localhost or HTTPS).
+
+## Daily auto-update
+
+`tools/daily-run.sh` runs every morning on the MacBook: Claude morning sync → Horizons/Livetop → `tools/daily-refresh.js`
+(clears past items, reads Apple Reminders/Calendar and the bot's encrypted `bot.enc` from the `status` branch, rebuilds the
+briefing) → `tools/publish-data.sh` (pushes only `data.enc`) → report in `daily-report.txt`, a Mac notification and an
+optional ntfy push (topic in Keychain as `cc-ntfy`). The passcode is read from Keychain (`cc-passcode`), never from a file
+in the repo. On the Mac mini, `tools/seal-bot-status.js` encrypts the bot's portfolio card data as `bot.enc`.
