@@ -40,7 +40,7 @@ shopt -s nullglob; ENC=(screenshots/*.enc); shopt -u nullglob
 [ ${#ENC[@]} -gt 0 ] && git add -A -- "${ENC[@]}"
 git add -A -- screenshots 2>/dev/null || true   # picks up deletions of old .enc files; raw images stay ignored
 
-if git diff --cached --name-only | grep -Eq '^(\.passcode|\.env|data\.json)$|^screenshots/.*\.(png|jpe?g|webp|heic)$'; then
+if git diff --cached --name-only | grep -Eq '^(\.passcode|\.datakey|\.secrets\.local\.json|\.env|data\.json|\.backups/.*)$|^screenshots/.*\.(png|jpe?g|webp|heic)$'; then
   echo "✖ Refusing to publish — a private file is staged:"; git diff --cached --name-only; exit 1
 fi
 

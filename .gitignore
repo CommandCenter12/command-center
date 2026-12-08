@@ -28,3 +28,8 @@ tools/.printer_job.json
 sync-summary.txt
 .env.local
 sync-summary.txt.log
+
+# cc-sec-2026-12-05
+.backups/
+.datakey
+keys.json.bak

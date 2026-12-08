@@ -6,20 +6,37 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from printer_status import read_printer, control_printer
 
-PORT = 8765
+PORT = int(os.environ.get('CC_PRINTER_PORT', '8765'))
+# cc-sec-2026-12-05: only the Command Center page may talk to this bridge.
+ALLOWED_ORIGINS = {'https://commandcenter12.github.io', 'http://localhost:8765', 'http://127.0.0.1:8765'}
+ALLOWED_ORIGINS |= {o.strip() for o in os.environ.get('CC_PRINTER_ORIGINS', '').split(',') if o.strip()}
 _cache = {'t': 0, 'body': None}
 
 class H(BaseHTTPRequestHandler):
+    def _origin_ok(self):
+        o = self.headers.get('Origin')
+        return o is None or o in ALLOWED_ORIGINS   # no Origin = same machine (curl, scripts)
+
+    def _deny(self):
+        self.send_response(403); self.send_header('Content-Type', 'application/json'); self.send_header('Vary', 'Origin'); self.end_headers()
+        self.wfile.write(b'{"error":"origin not allowed"}')
+
     def _cors(self):
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Private-Network', 'true')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', '*')
+        o = self.headers.get('Origin')
+        if o in ALLOWED_ORIGINS:
+            self.send_header('Access-Control-Allow-Origin', o)
+            self.send_header('Access-Control-Allow-Private-Network', 'true')
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Headers', 'X-CC, Content-Type')
+        self.send_header('Vary', 'Origin')
 
     def do_OPTIONS(self):
+        if not self._origin_ok(): return self._deny()
         self.send_response(204); self._cors(); self.end_headers()
 
     def do_POST(self):
+        # A custom header forces browsers to ask first (preflight), so other sites cannot fire a plain form POST.
+        if not self._origin_ok() or self.headers.get('X-CC') != '1': return self._deny()
         action = self.path.strip('/').split('?')[0]
         query = self.path.split('?', 1)[1] if '?' in self.path else ''
         if action == 'cancel' and query != 'confirm=yes':
@@ -35,6 +52,7 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(body).encode())
 
     def do_GET(self):
+        if not self._origin_ok(): return self._deny()
         if time.time() - _cache['t'] > 5 or _cache['body'] is None:
             try:
                 body = json.dumps(read_printer())

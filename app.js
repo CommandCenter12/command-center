@@ -20,6 +20,10 @@ const SS_KEY = 'cc.session';
 const state = { data: null, key: null, salt: null, passcode: null, urls: [], lastActivity: Date.now(), idleTimer: null, unlocked: false, shotsLoaded: false };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* cc-sec-helpers:start (cc-sec-2026-12-05) */
+const safeUrl = u => { try { const x = new URL(String(u || ''), 'https://invalid.example/'); return /^https?:$/.test(x.protocol) && x.hostname !== 'invalid.example' ? x.href : '#'; } catch { return '#'; } };
+const safeImg = u => { const v = String(u || ''); return /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v) || /^blob:https?:\/\//.test(v) || /^https:\/\/[^\s"'<>]+$/.test(v) ? v : ''; };
+/* cc-sec-helpers:end */
 const lsGet = (k, fb) => { try { const v = localStorage.getItem(k); return v == null ? fb : JSON.parse(v); } catch { return fb; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } scheduleSync(); };
 const rand = n => crypto.getRandomValues(new Uint8Array(n));
@@ -476,11 +480,11 @@ function allApps() {
 }
 function iconHtml(a0) {
   const a = Object.assign({}, a0, imgOf(a0) ? { image: imgOf(a0) } : {});
-  const inner = a.image ? `<img src="${a.image}" alt="">` : a.svg ? a.svg : /^https?:\/\//.test(a.icon || '') ? `<img src="${esc(a.icon)}" alt="">` : (a.icon && /\p{Extended_Pictographic}/u.test(a.icon)) ? `<span>${esc(a.icon)}</span>` : `<span class="glyph-text">${esc((a.icon || a.name || '?').slice(0, 2))}</span>`;
+  const inner = safeImg(a.image) ? `<img src="${esc(safeImg(a.image))}" alt="">` : (a.svg && [SVG_DOCS, SVG_DRIVE].includes(a.svg)) ? a.svg : /^https?:\/\//.test(a.icon || '') ? `<img src="${esc(a.icon)}" alt="">` : (a.icon && /\p{Extended_Pictographic}/u.test(a.icon)) ? `<span>${esc(a.icon)}</span>` : `<span class="glyph-text">${esc((a.icon || a.name || '?').slice(0, 2))}</span>`;
   return `<div class="icon${a.image ? ' logo' : ''}" style="background:${a.image ? '#ffffff' : esc(a.bg || a.color || '#5e5ce6')}">${inner}</div>`;
 }
 function appHtml(a, inDock) {
-  const href = a.builtin ? '#' : a.url;
+  const href = a.builtin ? '#' : safeUrl(a.url);
   const badge = a.builtin ? '' : `<button type="button" class="pv-badge" data-pv="${esc(a.id)}" aria-label="Preview ${esc(a.name)}">👁</button>`;
   return `<a class="app-item ${a.custom ? 'custom' : ''}" href="${esc(href)}" ${a.builtin ? `data-builtin="${esc(a.builtin)}"` : 'target="_blank" rel="noopener"'} data-app="${esc(a.id)}" title="${esc(a.name)}">${badge}${iconHtml(a)}<span class="app-label">${esc(a.name)}</span></a>`;
 }
@@ -510,7 +514,7 @@ function showPreview(app, anchor) {
   $('#pv-name').textContent = app.name;
   try { $('#pv-host').textContent = new URL(app.url).hostname; } catch { $('#pv-host').textContent = app.url; }
   $('#pv-favicon').src = favUrl(app.url);
-  $('#pv-open').href = app.url;
+  $('#pv-open').href = safeUrl(app.url);
   $('#pv-remove').hidden = !app.custom;
   pv.hidden = false;
   loadThumb(app.url, false);
@@ -829,7 +833,7 @@ function runCommand(raw) {
     const a = ((state.data && state.data.assignments) || []).find(x => l.includes((x.course || '').toLowerCase()) && x.course) ;
     openCommand(a ? studyGuideCommand(a) : t + '\n\n(Use the /morning-sync study-guide procedure: open HMH Ed, read the matching chapter, write a 9th-grade study guide, save it to data.json and run ./publish.sh.)', 'Make Study Guide'); return;
   }
-  if ((m = l.match(/^(?:open|launch|go to)\s+(.+)/))) { const name = m[1].trim(); const a = allApps().find(x => x.name.toLowerCase().includes(name) || x.id === name); if (a) { if (a.builtin) openBuiltin(a.builtin); else window.open(a.url, '_blank', 'noopener'); return; } }
+  if ((m = l.match(/^(?:open|launch|go to)\s+(.+)/))) { const name = m[1].trim(); const a = allApps().find(x => x.name.toLowerCase().includes(name) || x.id === name); if (a) { if (a.builtin) openBuiltin(a.builtin); else window.open(safeUrl(a.url), '_blank', 'noopener'); return; } }
   if (/^(stocks|portfolio|robinhood)/.test(l)) { openStocks(); return; }
   if (/^lock/.test(l)) { lockNow(); return; }
   if ((m = l.match(/^(dark|light|auto) (?:mode|theme)/))) { lsSet(LS.theme, m[1]); applyTheme(); return; }
@@ -1064,7 +1068,7 @@ $('#printer-body').addEventListener('click', async e => {
   if (act === 'cancel' && !confirm('Cancel this print? The printer stops and the job cannot be resumed.')) return;
   b.disabled = true;
   try {
-    const r = await fetch(`http://localhost:8765/${act}${act === 'cancel' ? '?confirm=yes' : ''}`, { method: 'POST', cache: 'no-store' });
+    const r = await fetch(`http://localhost:8765/${act}${act === 'cancel' ? '?confirm=yes' : ''}`, { method: 'POST', cache: 'no-store', headers: { 'X-CC': '1' } });
     const j = await r.json();
     toast(j.ok ? `Printer: ${act} sent` : 'Printer did not respond: ' + (j.error || 'unknown error'));
   } catch (err) { toast('Printer bridge is not running on this Mac'); }
@@ -1154,8 +1158,9 @@ async function pullRemote(force) {
   if (!remote.sync) return false;                       // plain publish.sh copy, nothing to merge
   const seen = lsGet(SYNC.seen, ''); if (!force && seen && remote.updated <= seen) return false;
   // Keys are per-device: never take one from a saved copy (older copies may still carry them).
-  Object.entries(remote.ls || {}).forEach(([k, v]) => { if (k !== LS.gemini && k !== SYNC.token) localStorage.setItem(k, v); });
-  for (const [k, v] of Object.entries(remote.images || {})) await idbPut(k, v);
+  const SYNC_KEYS = [LS.apps, LS.hidden, LS.todo, LS.actions, LS.notes, LS.theme, LS.previews, 'cc.printer'];
+  Object.entries(remote.ls || {}).forEach(([k, v]) => { if (SYNC_KEYS.includes(k) && typeof v === 'string') localStorage.setItem(k, v); });
+  for (const [k, v] of Object.entries(remote.images || {})) if (/^img-[\w-]+$/.test(k) && safeImg(v).startsWith('data:image/')) await idbPut(k, v);
   state.data = stripSecrets(remote.data || state.data); lsSet(SYNC.seen, remote.updated);
   imgCache.clear(); renderAll(); await hydrateImages();
   setSync('Loaded latest saved copy from GitHub'); return true;
@@ -1229,7 +1234,7 @@ function svgBarChart(c) {
   const W = 560, H = 260, P = 40, max = Math.max(...c.values.map(Math.abs)) || 1, bw = (W - 2 * P) / c.labels.length;
   const bars = c.values.map((v, i) => {
     const h = (Math.abs(v) / max) * (H - 2 * P), x = P + i * bw + bw * 0.15, y = H - P - h;
-    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${h.toFixed(1)}" rx="6" fill="${i % 2 ? '#328cc1' : '#0f4c5c'}"/><text x="${(x + bw * 0.35).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-size="12" fill="#0f4c5c">${v}</text><text x="${(x + bw * 0.35).toFixed(1)}" y="${H - P + 18}" text-anchor="middle" font-size="12" fill="#5e6e72">${esc(c.labels[i])}</text>`;
+    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${h.toFixed(1)}" rx="6" fill="${i % 2 ? '#328cc1' : '#0f4c5c'}"/><text x="${(x + bw * 0.35).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-size="12" fill="#0f4c5c">${esc(v)}</text><text x="${(x + bw * 0.35).toFixed(1)}" y="${H - P + 18}" text-anchor="middle" font-size="12" fill="#5e6e72">${esc(c.labels[i])}</text>`;
   }).join('');
   return `<figure class="chart"><figcaption>${esc(c.title)}</figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.title)}"><line x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}" stroke="#e0e6ed"/>${bars}</svg></figure>`;
 }

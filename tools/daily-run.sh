@@ -31,7 +31,7 @@ fi
 PROMPT='Run the morning-sync skill for the Command Center in this folder, but do NOT run publish.sh and do not ask questions. Skip any site that is not already signed in. Never submit a trade or a school task. Skip the Hebrew class. Save the 3-bullet briefing to morning-report.txt in this folder.'
 claude -p "$PROMPT" \
   --permission-mode acceptEdits \
-  --allowedTools "Read" "Write" "Edit" "Bash(node *)" "Bash(curl *)" "Bash(python3 *)" "Skill" \
+  --allowedTools "Read" "Write" "Edit" "Bash(node *)" "Bash(python3 *)" "Skill" \
   || echo "claude run failed"
 
 # 4. Sundays: Horizons + Livetop → Apple Calendar → publish the site, with a summary notification
