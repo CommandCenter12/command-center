@@ -1,0 +1,63 @@
+# Mac mini offline watchdog (runs on GitHub, so it works even when the Mac mini is off, asleep or offline).
+# Every 15 minutes it reads status.json on the `status` branch (pushed by the Mac mini's heartbeat every
+# 10 minutes) and sends a phone alert through ntfy when the Mac mini hasn't checked in for 30+ minutes.
+# Alerts once when it goes quiet, then a reminder every 3 hours, and one "back online" message.
+#
+# Install: copy to .github/workflows/ in the command-center repo, and add the repo secret NTFY_TOPIC
+# (the topic your phone subscribes to; optional NTFY_SERVER, default https://ntfy.sh).
+# Reads only the public, non-sensitive heartbeat. Prints no secrets.
+name: Mac mini watchdog
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency: mac-mini-watchdog
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the heartbeat
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+          STALE_MIN: "30"
+          REMIND_MIN: "180"
+        run: |
+          set -euo pipefail
+          if [ -z "${NTFY_TOPIC}" ]; then echo "::warning::NTFY_TOPIC secret not set; nothing to alert"; exit 0; fi
+          server="${NTFY_SERVER:-https://ntfy.sh}"
+          json="$(gh api "repos/${GITHUB_REPOSITORY}/contents/status.json?ref=status" --jq .content | base64 -d)"
+          device="$(jq -r '.device // ""' <<<"$json")"
+          updated="$(jq -r '.updated_at // ""' <<<"$json")"
+          now=$(date -u +%s)
+          last=$(date -u -d "$updated" +%s 2>/dev/null || echo 0)
+          age=$(( (now - last) / 60 ))
+          echo "device=${device} updated_at=${updated} age_min=${age}"
+          send() {  # title, message, priority, tags
+            curl -fsS -m 20 -H "Title: $1" -H "Priority: $3" -H "Tags: $4" -d "$2" "${server%/}/${NTFY_TOPIC}" >/dev/null
+          }
+          if [ "$device" != "Mac mini" ] && [ "$age" -lt "$STALE_MIN" ]; then
+            echo "latest heartbeat is from '${device}', not the Mac mini"; fi
+          if [ "$age" -ge "$STALE_MIN" ]; then
+            # first alert in the first 15-min window after going stale, then a reminder every REMIND_MIN minutes
+            since=$(( age - STALE_MIN ))
+            if [ "$since" -lt 15 ] || [ $(( since % REMIND_MIN )) -lt 15 ]; then
+              send "Mac mini is offline" "No heartbeat for ${age} min (last ${updated}). The trading bot can't scan or send messages. Broker-side stop-losses still protect open positions. Check power, sleep and Wi-Fi." 5 "rotating_light"
+              echo "alert sent"
+            fi
+          elif [ "$age" -lt 15 ]; then
+            # back online: the previous run (15 min ago) would have seen it stale -> tell once
+            prev="$(gh api "repos/${GITHUB_REPOSITORY}/commits?sha=status&per_page=2" --jq '.[1].commit.committer.date' 2>/dev/null || echo "")"
+            if [ -n "$prev" ]; then
+              gap=$(( ( $(date -u -d "$updated" +%s) - $(date -u -d "$prev" +%s) ) / 60 ))
+              if [ "$gap" -ge "$STALE_MIN" ]; then
+                send "Mac mini is back online" "Heartbeat resumed after ${gap} min. The bot reconciles positions on its first run." 3 "electric_plug"
+                echo "back-online sent"
+              fi
+            fi
+          fi
