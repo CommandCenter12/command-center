@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* rh-shots.js — daily Robinhood screenshots for the Portfolio > Screenshots tab (read only).
    Uses its own browser profile, so you sign in to Robinhood ONCE yourself:
-       node tools/rh-shots.js login      (opens a window; sign in, finish 2-step, then close the window)
+       node tools/rh-shots.js login      (opens a normal Chrome window; sign in, finish 2-step, then quit it with Cmd+Q)
    Daily (called by tools/daily-run.sh):
        node tools/rh-shots.js            (headless; saves screenshots/rh-*.png, which encrypt.js turns into .enc)
    It only opens pages and takes pictures. It never types anything, never clicks order buttons, never stores a password.
@@ -20,13 +20,17 @@ let chromium; try { ({ chromium } = require('playwright')); } catch { console.lo
 
 (async () => {
   fs.mkdirSync(PROFILE, { recursive: true, mode: 0o700 }); fs.mkdirSync(OUT, { recursive: true });
-  const ctx = await chromium.launchPersistentContext(PROFILE, { channel: 'chrome', headless: !LOGIN, viewport: { width: 1360, height: 900 } });
-  const page = ctx.pages()[0] || await ctx.newPage();
   if (LOGIN) {
-    await page.goto('https://robinhood.com/login');
-    console.log('Sign in to Robinhood in the window that opened (you type everything yourself). Close the window when you see your portfolio.');
-    await new Promise(r => ctx.on('close', r)); return;
+    // Sign in with a normal Chrome window (not controlled by Playwright), so Robinhood's sign-in works like usual.
+    const { spawn } = require('child_process');
+    const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+    if (!fs.existsSync(chrome)) { console.log('rh-shots: Google Chrome not found in /Applications'); process.exit(1); }
+    console.log('A separate Chrome window is opening. Sign in to Robinhood there (you type everything), then quit that window with Cmd+Q.');
+    const c = spawn(chrome, [`--user-data-dir=${PROFILE}`, '--no-first-run', '--no-default-browser-check', '--new-window', 'https://robinhood.com/login'], { stdio: 'ignore' });
+    await new Promise(r => c.on('exit', r)); console.log('rh-shots: sign-in window closed. Test with: node tools/rh-shots.js'); return;
   }
+  const ctx = await chromium.launchPersistentContext(PROFILE, { channel: 'chrome', headless: true, viewport: { width: 1360, height: 900 } });
+  const page = ctx.pages()[0] || await ctx.newPage();
   let saved = 0;
   try {
     for (const p of PAGES) {
