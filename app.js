@@ -620,6 +620,7 @@ function renderStocks() {
   const rows = stockRows();
   const act = rows.filter(r => actionFor(r) !== 'HOLD' && actionFor(r) !== 'WATCH');
   $('#pane-overview').innerHTML = `
+    <div id="bot-portfolio"></div>
     <div class="stats">${stats.map(([k, v, d]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join('')}</div>
     ${goalHtml(sum)}<div class="twocol">
       <div class="box"><h3>Recent trades</h3>${trades ? `<ul class="trades">${trades}</ul>` : '<p class="muted small">No trades in the window.</p>'}</div>
@@ -630,6 +631,7 @@ function renderStocks() {
     </div>
     ${s.notes ? `<div class="box" style="margin-top:12px"><h3>Sync notes</h3><p class="small" style="margin:0;white-space:pre-wrap">${esc(s.notes)}</p></div>` : ''}
     <p class="disclaimer">${esc(s.disclaimer || 'Signals are mechanical descriptions of price vs. moving averages, RSI and recent ranges. Analyst targets are third-party data. Nothing here is investment advice — you decide every trade.')}</p>`;
+  if (window.BotPortfolio) window.BotPortfolio.render($('#bot-portfolio'), bot());
   renderHoldings();
 }
 function renderHoldings() {
@@ -876,7 +878,16 @@ async function generateTest(topic) {
     scheduleSync(); renderGuides(test.id); openSheet($('#sheet-guides')); toast('Test ready');
   } catch (e) { toast('Could not make the test: ' + (e.message || e.name)); }
 }
+const BOT_Q = /\b(portfolio|p&l|pnl|profit|up today|down today|estimat|position|cash|vote|committee|investor|experiment|days left|win rate|trade|stop.?loss|spy)\b/i;
 async function askOpenVerse(q) {
+  // /Ai fast path: account questions are answered instantly from the synced bot data (no AI call).
+  const local = window.BotPortfolio && window.BotPortfolio.answer(q, bot());
+  if (local) {
+    $('#cmd-title').textContent = 'Trading bot (instant)'; $('#cmd-desc').textContent = 'Question: ' + q;
+    $('#cmd-text').textContent = local + '\n\nFrom your synced bot data. Estimates are not forecasts.';
+    $('#cmd-share').hidden = !navigator.share; openSheet($('#sheet-cmd')); return;
+  }
+  const botCtx = BOT_Q.test(q) && window.BotPortfolio ? window.BotPortfolio.context(bot()) : null;
   const key = lsGet(LS.gemini, '');
   if (!key) { toast('Add your OpenVerse AI key in Settings first'); openSettings(); return; }
   toast('Asking OpenVerse AI…', 8000);
@@ -885,7 +896,7 @@ async function askOpenVerse(q) {
     for (let attempt = 0; attempt < 4; attempt++) {
       r = await fetch(OVA_URL + '/v1/ask', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-        body: JSON.stringify({ question: q, top_k: 3 })
+        body: JSON.stringify(botCtx ? { question: q, top_k: 3, attachments: [{ name: 'trading_bot.json', text: botCtx }] } : { question: q, top_k: 3 })
       });
       // 429 = rate limit (Retry-After tells us how long), 503 = busy. Wait and retry.
       if (r.status !== 429 && r.status !== 503) break;

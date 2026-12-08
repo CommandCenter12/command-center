@@ -34,4 +34,10 @@ claude -p "$PROMPT" \
   --allowedTools "Read" "Write" "Edit" "Bash(node *)" "Bash(curl *)" "Bash(python3 *)" "Skill" \
   || echo "claude run failed"
 
+# 4. Sundays: Horizons + Livetop → Apple Calendar → publish the site, with a summary notification
+if [ "$(date +%u)" = "7" ]; then bash tools/weekly-sync.sh || echo "weekly sync failed"; fi
+
+# 5. Publish the encrypted data every morning (ciphertext only)
+if [ -x tools/publish-data.sh ] || [ -f tools/publish-data.sh ]; then bash tools/publish-data.sh || echo "publish-data failed"; else echo "tools/publish-data.sh missing (git pull first)"; fi
+
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') daily run end"

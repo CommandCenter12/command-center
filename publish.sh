@@ -34,7 +34,7 @@ if ! git remote get-url origin >/dev/null 2>&1; then
 fi
 
 # ---- stage only public, non-sensitive files ---------------------------------
-PUBLIC=(index.html styles.css app.js README.md data.enc manifest.json sw.js assets icons .nojekyll .gitignore .salt encrypt.js publish.sh tools)
+PUBLIC=(index.html styles.css app.js portfolio-card.js portfolio-card.css README.md data.enc manifest.json sw.js assets icons .nojekyll .gitignore .salt encrypt.js publish.sh tools)
 for f in "${PUBLIC[@]}"; do [ -e "$f" ] && git add -A -- "$f"; done
 shopt -s nullglob; ENC=(screenshots/*.enc); shopt -u nullglob
 [ ${#ENC[@]} -gt 0 ] && git add -A -- "${ENC[@]}"

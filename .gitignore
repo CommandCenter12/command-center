@@ -23,3 +23,8 @@ tools/printer.env
 
 # printer bridge job timer (local)
 tools/.printer_job.json
+
+# school sync (local)
+sync-summary.txt
+.env.local
+sync-summary.txt.log
