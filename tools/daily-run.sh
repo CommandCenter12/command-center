@@ -44,6 +44,9 @@ if [ "$(date +%u)" = "7" ]; then bash tools/weekly-sync.sh || echo "weekly sync 
 # 5. School websites every day (Sunday's weekly sync above already did it)
 if [ "$(date +%u)" != "7" ]; then node tools/school-sync.js >/tmp/cc-school.json 2>>"$LOG" || echo "school sync failed"; fi
 
+# 5b. Robinhood screenshots (read only, own browser profile; the owner asked for this on 2026-12-08)
+SHOTS="$(node tools/rh-shots.js 2>&1 | tail -1)"; echo "$SHOTS"
+
 # 6. Clear stale items, add Reminders/Calendar + bot data, rebuild the briefing
 node tools/daily-refresh.js || echo "daily refresh failed"
 
@@ -52,7 +55,7 @@ PUB="published"
 if [ -f tools/publish-data.sh ]; then bash tools/publish-data.sh || { PUB="publish FAILED"; echo "publish-data failed"; }; else PUB="publish skipped"; fi
 
 # 8. Report back
-{ echo "- Website: $PUB"; } >> daily-report.txt
+{ echo "- Robinhood screenshots: ${SHOTS:-not run}"; echo "- Website: $PUB"; } >> daily-report.txt
 SUM="$(node -e 'const d=require("./data.json");const p=(d.trading_bot||{}).portfolio;const n=(d.todos||[]).filter(t=>!t.done).length;const a=(d.alerts||[]).length;const dl=(d.assignments||[]).length;console.log(`${dl} deadline(s), ${a} alert(s), ${n} to-do(s)${p?", paper "+(p.today>=0?"+":"")+p.today.toFixed(2)+" today":""}`)' 2>/dev/null)"
 osascript -e "display notification \"$SUM · $PUB\" with title \"Command Center updated\"" >/dev/null 2>&1 || true
 TOPIC="$(security find-generic-password -s cc-ntfy -w 2>/dev/null || true)"
