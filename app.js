@@ -518,13 +518,19 @@ const DEFAULT_APPS = [
   { id: 'flashforge', name: 'FlashForge AD5X', builtin: 'printer', icon: '🖨️', bg: 'linear-gradient(145deg,#4b5163,#15171f)' },
   { id: 'stocks', name: 'Robinhood Stocks', builtin: 'stocks', icon: '📈', bg: 'linear-gradient(145deg,#2c2c2e,#000)' },
   { id: 'guides', name: 'Study Guides', builtin: 'guides', icon: '📘', bg: 'linear-gradient(145deg,#6e6cff,#2d2b9a)' },
+  { id: 'hcb', name: 'HCB Bank', url: 'https://hcb.hackclub.com/', icon: 'HCB', bg: 'linear-gradient(145deg,#f2495f,#c81d3a)' },
+  { id: 'fabricate', name: 'Fabricate', url: 'https://fabricate.hackclub.com/dashboard', icon: 'FB', bg: 'linear-gradient(145deg,#1f3a33,#10251f)' },
+  { id: 'slack', name: 'Slack', url: 'https://slack.com/', icon: 'SL', bg: 'linear-gradient(145deg,#ffffff,#eef1f5)' },
+  { id: 'hackclub', name: 'Hack Club', url: 'https://hackclub.com/programs', icon: 'HC', bg: 'linear-gradient(145deg,#ff8c37,#ec3750)' },
 ];
-const LOGOS = { livetop: 'assets/logos/livetop.png', gdocs: 'assets/logos/google-docs.png', gdrive: 'assets/logos/google-drive.png', horizons: 'assets/logos/horizons-academy.png', nayzak: 'assets/logos/horizons-courses.png', makerworld: 'assets/logos/makerworld.png', hmh: 'assets/logos/hmh-ed.png', flashforge: 'assets/logos/flashforge.png', stocks: 'assets/logos/robinhood.png' };
+const LOGOS = { livetop: 'assets/logos/livetop.png', gdocs: 'assets/logos/google-docs.png', gdrive: 'assets/logos/google-drive.png', horizons: 'assets/logos/horizons-academy.png', nayzak: 'assets/logos/horizons-courses.png', makerworld: 'assets/logos/makerworld.png', hmh: 'assets/logos/hmh-ed.png', flashforge: 'assets/logos/flashforge.png', stocks: 'assets/logos/robinhood.png', hcb: 'assets/logos/hcb.png', fabricate: 'assets/logos/fabricate.png', slack: 'assets/logos/slack.png', hackclub: 'assets/logos/hackclub.png' };
 DEFAULT_APPS.forEach(x => { if (LOGOS[x.id]) x.image = LOGOS[x.id]; });
 const DOCK_IDS = ['livetop', 'gdocs', 'stocks', 'guides'];
 function allApps() {
   const hidden = new Set(lsGet(LS.hidden, []));
-  const fromData = (state.data && Array.isArray(state.data.apps) && state.data.apps.length) ? state.data.apps : DEFAULT_APPS;
+  const dataApps = (state.data && Array.isArray(state.data.apps) && state.data.apps.length) ? state.data.apps : null;
+  // Saved app lists from older data still get any built-in apps added since (and their logos).
+  const fromData = dataApps ? [...dataApps.map(a => (!a.image && LOGOS[a.id]) ? { ...a, image: LOGOS[a.id] } : a), ...DEFAULT_APPS.filter(d => !dataApps.some(a => a.id === d.id))] : DEFAULT_APPS;
   const custom = lsGet(LS.apps, []).map(a => ({ ...a, custom: true }));
   return [...fromData, ...custom].filter(a => !hidden.has(a.id));
 }
