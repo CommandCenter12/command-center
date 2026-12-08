@@ -8,13 +8,15 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..'), ITER = 600000, P = f => path.join(ROOT, f);
 const die = m => { console.error('change-passcode: ' + m); process.exit(1); };
+const shape = v => `${v.length} character(s)${/^\d*$/.test(v) ? ', digits only' : ', includes non-digits'}`;
 
 const oldPass = (process.env.CC_OLD_PASSCODE || (fs.existsSync(P('.passcode')) ? fs.readFileSync(P('.passcode'), 'utf8') : '')).trim();
 let newPass = process.env.CC_PASSCODE || '';
 if (!newPass) try { newPass = execFileSync('security', ['find-generic-password', '-s', 'cc-passcode', '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch {}
-if (!/^\d{8}$/.test(oldPass)) die('old passcode not found (.passcode)');
-if (!/^\d{8}$/.test(newPass)) die('new passcode not in Keychain. Run: security add-generic-password -U -s cc-passcode -a command-center -w');
-if (newPass === oldPass) die('the new passcode is the same as the old one');
+if (!/^\d{8}$/.test(oldPass)) die(oldPass ? `the old PIN in .passcode is ${shape(oldPass)}, expected 8 digits` : 'old passcode not found (.passcode)');
+if (!newPass) die('no Keychain item cc-passcode found. Run: security add-generic-password -U -s cc-passcode -a command-center -w');
+if (!/^\d{8}$/.test(newPass)) die(`the PIN saved in Keychain is ${shape(newPass)}; it must be exactly 8 digits. Save it again with: security add-generic-password -U -s cc-passcode -a command-center -w`);
+if (newPass === oldPass) die('the PIN in Keychain is the same as the old one in .passcode; pick a different 8-digit PIN');
 
 const open = (buf, key) => {
   if (buf.subarray(0, 4).toString() !== 'CCE1') throw new Error('bad magic');
