@@ -22,12 +22,12 @@ let chromium; try { ({ chromium } = require('playwright')); } catch { console.lo
   fs.mkdirSync(PROFILE, { recursive: true, mode: 0o700 }); fs.mkdirSync(OUT, { recursive: true });
   if (LOGIN) {
     // Sign in with a normal Chrome window (not controlled by Playwright), so Robinhood's sign-in works like usual.
-    const { spawn } = require('child_process');
-    const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-    if (!fs.existsSync(chrome)) { console.log('rh-shots: Google Chrome not found in /Applications'); process.exit(1); }
-    console.log('A separate Chrome window is opening. Sign in to Robinhood there (you type everything), then quit that window with Cmd+Q.');
-    const c = spawn(chrome, [`--user-data-dir=${PROFILE}`, '--no-first-run', '--no-default-browser-check', '--new-window', 'https://robinhood.com/login'], { stdio: 'ignore' });
-    await new Promise(r => c.on('exit', r)); console.log('rh-shots: sign-in window closed. Test with: node tools/rh-shots.js'); return;
+    const { execFileSync } = require('child_process');
+    // `open -na` always starts a separate Chrome with this profile, even when your normal Chrome is already open.
+    execFileSync('open', ['-na', 'Google Chrome', '--args', `--user-data-dir=${PROFILE}`, '--no-first-run', '--no-default-browser-check', 'https://robinhood.com/login']);
+    console.log('A separate Chrome window opened (its own profile). Sign in to Robinhood there yourself, including 2-step.');
+    console.log('When you see your portfolio, quit THAT Chrome window with Cmd+Q, then test with: node tools/rh-shots.js');
+    return;
   }
   const ctx = await chromium.launchPersistentContext(PROFILE, { channel: 'chrome', headless: true, viewport: { width: 1360, height: 900 } });
   const page = ctx.pages()[0] || await ctx.newPage();
