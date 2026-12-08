@@ -35,12 +35,15 @@ function open(buf) {
   const d = crypto.createDecipheriv('aes-256-gcm', key, iv); d.setAuthTag(tag);
   return Buffer.concat([d.update(ct), d.final()]);
 }
-const labelFor = f => { const s = f.replace(/\.(png|jpe?g|webp)$/i, '').replace(/[-_]+/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
+// Friendly names (and order) for the Robinhood screenshots; anything else is named after its file.
+const SHOT_LABELS = { 'rh-portfolio': 'Individual · Portfolio & chart', 'rh-holdings': 'Individual · Holdings', 'rh-mcp-portfolio': 'MCP account · Portfolio & chart', 'rh-mcp-holdings': 'MCP account · Holdings' };
+const shotRank = f => { const i = Object.keys(SHOT_LABELS).indexOf(f.replace(/\.(png|jpe?g|webp)$/i, '')); return i < 0 ? 99 : i; };
+const labelFor = f => { const k = f.replace(/\.(png|jpe?g|webp)$/i, ''); if (SHOT_LABELS[k]) return SHOT_LABELS[k]; const s = f.replace(/\.(png|jpe?g|webp)$/i, '').replace(/[-_]+/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
 const mimeFor = f => /\.png$/i.test(f) ? 'image/png' : /\.webp$/i.test(f) ? 'image/webp' : 'image/jpeg';
 
 // ---- screenshots -------------------------------------------------------------
 const shotsDir = path.join(ROOT, 'screenshots'); fs.mkdirSync(shotsDir, { recursive: true });
-const raws = fs.readdirSync(shotsDir).filter(f => /\.(png|jpe?g|webp)$/i.test(f)).sort();
+const raws = fs.readdirSync(shotsDir).filter(f => /\.(png|jpe?g|webp)$/i.test(f)).sort((a, b) => shotRank(a) - shotRank(b) || a.localeCompare(b));
 const keep = new Set(), shots = [];
 for (const f of raws) {
   const out = f.replace(/\.(png|jpe?g|webp)$/i, '.enc');

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Robinhood screenshots (Individual + MCP), refreshed and published every 30 minutes while the Mac is awake.
+     Install: cp tools/launchd/com.commandcenter.rh-shots.plist ~/Library/LaunchAgents/
+              launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.commandcenter.rh-shots.plist
+     Remove:  launchctl bootout gui/$(id -u)/com.commandcenter.rh-shots -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.commandcenter.rh-shots</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/alaanassereddin/Developer/ai-assistant/tools/rh-refresh.sh</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/alaanassereddin/Developer/ai-assistant</string>
+  <key>StartInterval</key><integer>1800</integer>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>/Users/alaanassereddin/Library/Logs/command-center-rh.launchd.log</string>
+  <key>StandardErrorPath</key><string>/Users/alaanassereddin/Library/Logs/command-center-rh.launchd.log</string>
+</dict>
+</plist>
