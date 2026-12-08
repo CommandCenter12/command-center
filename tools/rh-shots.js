@@ -29,7 +29,12 @@ let chromium; try { ({ chromium } = require('playwright')); } catch { console.lo
     console.log('When you see your portfolio, quit THAT Chrome window with Cmd+Q, then test with: node tools/rh-shots.js');
     return;
   }
-  const ctx = await chromium.launchPersistentContext(PROFILE, { channel: 'chrome', headless: true, viewport: { width: 1360, height: 900 } });
+  let ctx;
+  try { ctx = await chromium.launchPersistentContext(PROFILE, { channel: 'chrome', headless: true, viewport: { width: 1360, height: 900 } }); }
+  catch (e) {
+    if (/ProcessSingleton|SingletonLock|already in use/i.test(String(e.message))) { console.log('rh-shots: the Robinhood sign-in Chrome window is still open. Quit it with Cmd+Q (click that window first), then run again.'); process.exit(0); }
+    console.log('rh-shots: ' + String(e.message || e).split('\n')[0]); process.exit(0);
+  }
   const page = ctx.pages()[0] || await ctx.newPage();
   let saved = 0;
   try {

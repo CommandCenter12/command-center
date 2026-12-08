@@ -91,8 +91,21 @@ try {
   if (st.last_scan && (st.last_scan.at || '') > ((tb.last_scan || {}).at || '')) tb.last_scan = st.last_scan;
 } catch { /* no heartbeat */ }
 
+// ---------------------------------------------------------------- 3b. SPY benchmark for the chart (public market data)
+async function spy() {
+  const ranges = { '24H': ['1d', '5m'], '1D': ['1d', '5m'], '1W': ['5d', '30m'], '1M': ['1mo', '1d'] }; const out = { as_of: now.toISOString() };
+  for (const [tf, [range, interval]] of Object.entries(ranges)) {
+    const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/SPY?range=${range}&interval=${interval}`, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = (await r.json()).chart.result[0]; const c = j.indicators.quote[0].close;
+    out[tf] = j.timestamp.map((t, i) => [new Date(t * 1000).toISOString(), c[i] == null ? null : +c[i].toFixed(2)]).filter(p => p[1] != null);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- 4. briefing, rebuilt every day
-const upcoming = (data.assignments || []).filter(a => parse(a.due) && dayDiff(parse(a.due)) >= 0).sort((a, b) => parse(a.due) - parse(b.due));
+const upcoming = [...(data.assignments || []), ...(data.events || []).filter(e => /deadline|due|sign[- ]?up|form|regist/i.test(e.title || '')).map(e => ({ ...e, due: e.start }))]
+  .filter(a => parse(a.due) && dayDiff(parse(a.due)) >= 0).sort((a, b) => parse(a.due) - parse(b.due));
 const alerts = [...(data.alerts || []), ...(data.important || [])].sort((a, b) => (a.priority === 'high' ? 0 : 1) - (b.priority === 'high' ? 0 : 1));
 const today = (data.events || []).filter(e => parse(e.start) && dayDiff(parse(e.start)) === 0);
 const p = tb.portfolio;
@@ -107,11 +120,16 @@ const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 data.briefing = { date: ymd(now), text, priorities: prios, stock_items: [] };
 data.generated_at = now.toISOString();
 
-const lines = [`Command Center daily refresh ${now.toLocaleString('en-US')}`,
+const linesBuild = () => [`Command Center daily refresh ${now.toLocaleString('en-US')}`,
   `- Briefing rebuilt: ${text}`,
   `- Top priorities: ${prios.join(' | ') || 'none'}`,
   `- Most Important: ${alerts.length} alert(s), ${upcoming.filter(a => dayDiff(parse(a.due)) <= 14).length} deadline(s) in 14 days, ${today.length} event(s) today`,
   `- To-Do: ${(data.todos || []).filter(t => !t.done).length} open`,
   ...report.removed.map(r => `- Cleared ${r}`), ...report.added.map(r => `- Added ${r}`), ...report.notes.map(r => `- Note: ${r}`)];
-if (!DRY) { fs.writeFileSync(DATA, JSON.stringify(data, null, 2) + '\n'); fs.writeFileSync(REPORT, lines.join('\n') + '\n'); }
-console.log(lines.join('\n'));
+(async () => {
+  try { data.market = data.market || {}; data.market.spy = await spy(); report.added.push(`SPY benchmark (${data.market.spy['1M'].length} daily closes)`); }
+  catch (e) { report.notes.push('SPY data not available today (' + String(e.message || e).slice(0, 60) + ')'); }
+  const lines = linesBuild();
+  if (!DRY) { fs.writeFileSync(DATA, JSON.stringify(data, null, 2) + '\n'); fs.writeFileSync(REPORT, lines.join('\n') + '\n'); }
+  console.log(lines.join('\n'));
+})();

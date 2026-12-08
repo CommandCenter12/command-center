@@ -58,21 +58,34 @@
       <div class="bp-vv">${(v.votes || []).map(x => `<span title="${esc(x.rationale)}">${esc(x.investor)}: <b class="${x.vote === 'BUY' ? 'up' : x.vote === 'SELL' || x.veto ? 'down' : ''}">${esc(x.vote)}${x.veto ? ' (veto)' : ''}</b> ${Math.round((x.confidence || 0) * 100)}% — ${esc(x.rationale)}</span>`).join('')}</div></li>`).join('')}</ul>`;
   }
 
-  function render(el, tb) {
+  /* SPY by itself (before the bot has data): points [[time, close], ...] per timeframe from the daily refresh. */
+  function spyOnly(spy, tf) {
+    const pts = ((spy && spy[tf]) || []).filter(p => p && p[1] != null);
+    if (pts.length < 2) return `<svg class="bp-chart" viewBox="0 0 640 190" preserveAspectRatio="none" aria-label="Chart waiting for data"><line x1="8" x2="632" y1="95" y2="95" stroke="rgba(50,140,193,.35)" stroke-dasharray="3 5"/></svg>`;
+    const W = 640, H = 190, P = 8, v = pts.map(p => +p[1]); let lo = Math.min(...v), hi = Math.max(...v); if (hi - lo < 0.01) { hi += 1; lo -= 1; }
+    const x = i => P + (W - 2 * P) * (i / (pts.length - 1)), y = q => P + (H - 2 * P) * (1 - (q - lo) / (hi - lo));
+    const ch = (v[v.length - 1] / v[0] - 1) * 100;
+    return `<div class="bp-spy" style="margin:0 0 4px">SPY ${pct(ch)} · ${esc(tf)}</div><svg class="bp-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="SPY ${esc(tf)} chart">
+      <line x1="${P}" x2="${W - P}" y1="${y(v[0]).toFixed(1)}" y2="${y(v[0]).toFixed(1)}" stroke="rgba(50,140,193,.25)" stroke-dasharray="2 4"/>
+      <path d="${v.map((q, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(q).toFixed(1)}`).join('')}" fill="none" stroke="${SPY}" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/></svg>`;
+  }
+
+  function render(el, tb, spy) {
     if (!el) return;
     if (!tb || !tb.portfolio) {
       // No paper data yet: still show the card's layout (chart frame, timeframes, countdown, go-live check).
-      const start = new Date('2026-12-04T00:00:00'), end = new Date(start.getTime() + 30 * 864e5);
-      const left = Math.max(0, Math.ceil((end - Date.now()) / 864e5));
-      const ex = (tb && tb.experiment) || { days_left: left, label: `30-day paper test from Dec 4 · ends ${end.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` };
+      const start = new Date('2026-12-09T00:00:00'), end = new Date(start.getTime() + 30 * 864e5);
+      const left = Math.min(30, Math.max(0, Math.ceil((end - Math.max(Date.now(), start.getTime())) / 864e5)));
+      const ex = (tb && tb.experiment) || { days_left: left, label: `${Date.now() < start ? 'Starts tomorrow (Dec 9)' : '30-day paper test from Dec 9'} · ends ${end.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` };
       el.innerHTML = `<div class="bp-card bp-wait" style="--bp:${GREEN}">
         <div class="bp-head"><div><div class="bp-k">Paper trading account</div><div class="bp-value">—</div>
           <div class="bp-change bp-sub">Waiting for the Mac mini's first portfolio sync</div></div>
           <div class="bp-side"><div>Cash <b>—</b></div><div>Overall <b>—</b></div><div>Est. today <b>—</b></div></div></div>
-        <div class="bp-chartwrap"><svg class="bp-chart" viewBox="0 0 640 190" preserveAspectRatio="none" aria-label="Chart waiting for data"><line x1="8" x2="632" y1="95" y2="95" stroke="rgba(50,140,193,.35)" stroke-dasharray="3 5"/></svg></div>
-        <div class="bp-tfs">${TFS.map(t => `<button type="button" disabled class="${t === ui.tf ? 'on' : ''}">${t}</button>`).join('')}<button type="button" class="bp-spybtn" disabled>SPY</button></div>
-        ${countdown(ex, (tb && tb.readiness) || { ready: false, verdict: 'Waiting for data', checks: [{ name: '30 days of paper trading', ok: false, value: `${30 - Math.min(30, left)}/30` }, { name: '30 trades, positive expectancy', ok: false, value: '—' }, { name: 'Beats SPY with smaller drawdown', ok: false, value: '—' }], note: 'Live buys stay off until every check passes.' })}
-        <p class="bp-note">The bot's paper account appears here as soon as the Mac mini publishes it (bot.enc on the status branch).</p></div>`;
+        <div class="bp-chartwrap">${spyOnly(spy, ui.tf)}</div>
+        <div class="bp-tfs">${TFS.map(t => `<button type="button" data-tf="${t}" class="${t === ui.tf ? 'on' : ''}">${t}</button>`).join('')}<button type="button" class="bp-spybtn on" disabled>SPY</button></div>
+        ${countdown(ex, (tb && tb.readiness) || { ready: false, verdict: 'Waiting for data', checks: [{ name: '30 days of paper trading', ok: false, value: `${30 - left}/30` }, { name: '30 trades, positive expectancy', ok: false, value: '—' }, { name: 'Beats SPY with smaller drawdown', ok: false, value: '—' }], note: 'Live buys stay off until every check passes.' })}
+        <p class="bp-note">The gray line is SPY${spy && spy.as_of ? ' (updated ' + esc(new Date(spy.as_of).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + ')' : ''}. The bot's paper line joins it once the Mac mini publishes its first portfolio sync.</p></div>`;
+      el.querySelectorAll('[data-tf]').forEach(b => b.addEventListener('click', () => { ui.tf = b.dataset.tf; render(el, tb, spy); }));
       return;
     }
     const p = tb.portfolio, h = tb.history || {}, s = h[ui.tf] || { points: [], change: 0, change_pct: 0, up: true };
@@ -92,8 +105,8 @@
       <div class="bp-pos"><div class="bp-k">Positions</div>${(p.positions || []).length ? (p.positions || []).map(x => `<div class="bp-kv"><span><b>${esc(x.ticker)}</b> ${esc(x.qty)} sh @ ${money(x.entry)}</span><span>${x.price != null ? money(x.price) : '—'} <b class="${(x.unrealized || 0) >= 0 ? 'up' : 'down'}">${signed(x.unrealized || 0)}</b> · stop ${money(x.stop)}</span></div>`).join('') : '<p class="bp-sub">No open positions.</p>'}</div>
       <div class="bp-pos"><div class="bp-k">3-investor committee votes</div>${votes(tb.votes)}</div>
       <p class="bp-note">P&amp;L is net of estimated slippage (${esc(p.slippage_bps)} bps a side). The estimate is not a forecast. ${tb.bot_health && tb.bot_health.last_tick ? 'Bot last ran ' + esc(new Date(tb.bot_health.last_tick).toLocaleString()) + '.' : ''}</p></div>`;
-    el.querySelectorAll('[data-tf]').forEach(b => b.addEventListener('click', () => { ui.tf = b.dataset.tf; render(el, tb); }));
-    el.querySelector('[data-spy]').addEventListener('click', () => { ui.spy = !ui.spy; render(el, tb); });
+    el.querySelectorAll('[data-tf]').forEach(b => b.addEventListener('click', () => { ui.tf = b.dataset.tf; render(el, tb, spy); }));
+    el.querySelector('[data-spy]').addEventListener('click', () => { ui.spy = !ui.spy; render(el, tb, spy); });
     scrub(el, s, p);
   }
 

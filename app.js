@@ -407,6 +407,13 @@ function itemAction(i) {
   const icon = k.type === 'event' ? '📅' : '🚩';
   return `${k.url ? link(icon + ' Open', 'Open') : `<span class="tag gray" title="${k.type === 'event' ? 'Event' : 'Deadline'}">${icon}</span>`}${src}`;
 }
+function deadlineItems() {
+  const ts = todoState();
+  const fromEvents = allItems().filter(i => i.kind === 'event' && ['form', 'deadline'].includes(itemKind(i).type) || /\bdeadline\b|\bdue\b/i.test(i.kind === 'event' ? i.title || '' : ''));
+  return [...allItems().filter(i => i.kind === 'assignment'), ...fromEvents, ...alertItems()]
+    .filter(i => i.date && dayDiff(i.date) >= 0 && !ts.done[i.id] && i.status !== 'done')
+    .filter((x, k, arr) => arr.findIndex(y => y.id === x.id) === k).sort((x, y) => x.date - y.date);
+}
 function renderImportant() {
   const ts = todoState();
   const dated = allItems().filter(i => (i.kind === 'event' ? dayDiff(i.date) >= 0 : dayDiff(i.date) >= 0 && dayDiff(i.date) <= 14) && !ts.done[i.id] && i.status !== 'done');
@@ -425,6 +432,7 @@ function allTodos() {
   const d = state.data || {}; const ts = todoState(); const base = [];
   (d.todos || []).forEach(t => base.push({ ...t, source: 'data' }));
   (d.assignments || []).forEach(a => { if (!(d.todos || []).some(t => t.id === a.id)) base.push({ id: a.id, title: a.title, due: a.due, priority: a.priority, course: a.course, kind: 'assignment', source: 'assignment', done: a.status === 'done' }); });
+  [...(d.events || []).filter(e => ['form', 'deadline'].includes(itemKind(e).type) && /form|sign[- ]?up|regist|deadline|due/i.test(e.title || '')), ...(d.alerts || [])].forEach(e => { if (!base.some(t => t.id === e.id)) base.push({ id: e.id, title: e.title, due: e.due || e.start, priority: e.priority, course: e.source, source: 'deadline' }); });
   ts.custom.forEach(c => base.push({ ...c, source: 'custom' }));
   const weekAgo = Date.now() - 7 * 864e5, dayAgo = Date.now() - 864e5;
   return base.filter(t => !ts.removed[t.id]).filter(t => { const dd = parseDate(t.due); if (t.source !== 'custom' && dd && dd < weekAgo) return false; const doneAt = ts.done[t.id]; return !(typeof doneAt === 'number' && doneAt < dayAgo); }).map(t => ({ ...t, done: !!ts.done[t.id] || t.done === true, dueDate: parseDate(t.due) }))
@@ -471,7 +479,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-guid
 function briefingFresh(d) { const t = parseDate((d.briefing && d.briefing.date) || d.generated_at); return !!t && dayDiff(t) === 0; }
 function autoBriefingText() {
   const ts = todoState(); const tb = bot() || {}; const p = tb.portfolio;
-  const due = allItems().filter(i => i.kind === 'assignment' && dayDiff(i.date) >= 0 && dayDiff(i.date) <= 3 && !ts.done[i.id]).length;
+  const due = deadlineItems().filter(i => dayDiff(i.date) <= 3).length;
   const ev = allItems().filter(i => i.kind === 'event' && dayDiff(i.date) === 0).length;
   const parts = [`${due ? due + ' deadline' + (due > 1 ? 's' : '') + ' in the next 3 days' : 'No deadlines in the next 3 days'}${ev ? `, ${ev} event${ev > 1 ? 's' : ''} today` : ''}.`];
   if (p) parts.push(`Paper portfolio ${money(p.equity)} (${p.today >= 0 ? '+' : ''}${money(p.today)} today).`);
@@ -483,9 +491,10 @@ function renderBriefing() {
   $('#briefing-text').textContent = b.text || autoBriefingText();
   $('#briefing-time').textContent = fresh && d.generated_at ? 'Synced ' + relTime(d.generated_at) : 'Live summary';
   const ts = todoState();
-  const prios = [...new Set(((b.priorities && b.priorities.length) ? b.priorities : allTodos().filter(t => !t.done).slice(0, 3).map(t => t.title)).map(String))].slice(0, 3);
+  const auto = [...deadlineItems().filter(i => i.priority === 'high' || dayDiff(i.date) <= 7).map(i => i.course && !String(i.title).toLowerCase().includes(String(i.course).toLowerCase().split(' ')[0]) ? `${i.title} (${i.course})` : i.title), ...allTodos().filter(t => !t.done).map(t => t.title)];
+  const prios = [...new Set(((b.priorities && b.priorities.length) ? b.priorities : auto).map(String))].slice(0, 3);
   $('#brief-priorities').innerHTML = prios.length ? prios.map((p, i) => `<li><span class="tag ${i === 0 ? 'red' : i === 1 ? 'orange' : 'blue'}">${i + 1}</span><span>${esc(p)}</span></li>`).join('') : '<li class="muted">Nothing queued</li>';
-  const dl = allItems().filter(i => i.kind === 'assignment' && dayDiff(i.date) >= 0 && dayDiff(i.date) <= 10 && !ts.done[i.id]).slice(0, 4);
+  const dl = deadlineItems().filter(i => dayDiff(i.date) <= 10).slice(0, 4);
   $('#brief-deadlines').innerHTML = dl.length ? dl.map(i => `<li><span class="tag ${dayDiff(i.date) <= 1 ? 'red' : dayDiff(i.date) <= 3 ? 'orange' : 'gray'}">${esc(relDay(i.date))}</span><span>${esc(i.title)}${i.course ? ` <span class="muted">· ${esc(i.course)}</span>` : ''}</span></li>`).join('') : '<li class="muted">No deadlines in the next 10 days</li>';
   const tbb = bot() || {}; const tp = tbb.portfolio;
   const st = (b.stock_items && b.stock_items.length) ? b.stock_items.map(s => `<li><span class="tag purple">${esc(s.ticker || '')}</span><span>${esc(s.text || s)}</span></li>`) : [
@@ -651,6 +660,7 @@ const actionColor = a => ({ 'BUY SIGNAL': 'green', 'BUY MORE': 'green', 'TRIM': 
 function botActionFor(r) {
   const tb = bot() || {}; const t = String(r.ticker || '').toUpperCase();
   if (((tb.portfolio && tb.portfolio.positions) || []).some(p => String(p.ticker).toUpperCase() === t)) return 'HOLDING';
+  if (r.held) return 'HOLDING';
   const v = (tb.votes || []).find(x => String(x.ticker).toUpperCase() === t);
   if (v && (v.veto || /VETO|CUT|REJECT/i.test(v.decision || ''))) return 'VETOED';
   if (v && /BUY/i.test(v.decision || '')) return 'BUY SIGNAL';
@@ -690,7 +700,7 @@ function renderStocks() {
       <div class="box">${rulesHtml(tb)}</div>
     </div>
     <p class="disclaimer">Paper trading until the go-live check passes. Signals are mechanical, not investment advice.</p>`;
-  if (window.BotPortfolio) window.BotPortfolio.render($('#bot-portfolio'), tb);
+  if (window.BotPortfolio) window.BotPortfolio.render($('#bot-portfolio'), tb, spyData());
   renderHoldings();
 }
 /* Real Robinhood account: one quiet line instead of a wall of $0.00 tiles. */
@@ -1106,15 +1116,11 @@ $('#printer-body').addEventListener('click', async e => {
   } catch (err) { toast('Printer bridge is not running on this Mac'); }
   finally { b.disabled = false; pollPrinter(); }
 });
+const spyData = () => (state.data && state.data.market && state.data.market.spy) || null;
 function renderGoalWidget() {
-  const tb = bot(); const p = tb && tb.portfolio; const ex = (tb && tb.experiment) || {}; const rd = tb && tb.readiness;
-  const sign = n => (n >= 0 ? '+' : '') + money(n);
-  $('#goal-body').innerHTML = p ? `<div class="pt-mini">
-      <div><div class="muted small">Paper portfolio</div><div class="pt-val">${money(p.equity)}</div>
-        <div class="small"><span class="${p.today >= 0 ? 'up' : 'down'}">${sign(p.today)} today</span> · <span class="${p.overall >= 0 ? 'up' : 'down'}">${sign(p.overall)} overall</span></div></div>
-      <div class="small"><div>Cash <b>${money(p.cash)}</b></div><div>${ex.days_left != null ? `<b>${esc(ex.days_left)}</b> days left in the test` : esc(ex.label || '')}</div><div>Go-live: <b class="${rd && rd.ready ? 'up' : ''}">${esc(rd ? rd.verdict : '—')}</b></div></div>
-      <button type="button" class="pill accent" id="pt-open">Open Portfolio</button></div>`
-    : `<p class="small muted" style="margin:0">The paper account appears after the Mac mini's first portfolio sync · ${Math.max(0, Math.ceil((new Date('2027-01-03T00:00:00') - Date.now()) / 864e5))} days left in the 30-day test. <button type="button" class="pill tiny" id="pt-open">Open Portfolio</button></p>`;
+  const body = $('#goal-body');
+  if (!body.querySelector('#bot-portfolio-front')) body.innerHTML = '<div id="bot-portfolio-front"></div><div class="form-actions" style="justify-content:flex-end;margin-top:8px"><button type="button" class="pill accent" id="pt-open">Open Portfolio</button></div>';
+  if (window.BotPortfolio) window.BotPortfolio.render($('#bot-portfolio-front'), bot(), spyData());
 }
 function renderAll() { renderGoalWidget(); renderPrinter(); renderMacStatus(); renderHeader(); renderBriefing(); renderImportant(); renderTodo(); renderApps(); if ($('#sheet-stocks').classList.contains('open')) renderStocks(); }
 setInterval(() => { tickClock(); if (state.unlocked) renderHeader(); }, 15000);
