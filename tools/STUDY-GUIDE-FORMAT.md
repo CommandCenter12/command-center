@@ -34,5 +34,10 @@ font-family -apple-system/Helvetica, colours #0f4c5c ink, #328cc1 blue, #d64545 
 Exact labels and numbers matter more than looks: graphs with gridlines and worked areas/slopes, number lines,
 timelines, comparison boxes, cycles, labelled structures. Escape `&` as `&amp;`. Check the maths.
 
+Also add 1–3 pictures (scenes, places, objects, processes that are easier to see than read) with
+`node tools/guide-image.js <guide-slug>-<thing> "<prompt>"` — prompts must say 'educational illustration'
+and 'no text, no letters'; caption them '(AI picture)'. Keep exact labelled diagrams as SVG; never let an
+AI picture carry numbers or labels. If the script fails, skip pictures.
+
 ## Rules
 Do not run publish.sh. Do not invent what the teacher said. Never print or store passwords.
