@@ -5,7 +5,10 @@ Write for a 9th grader. Short sentences. Bullet points. No walls of text.
 
 ## Sources (in this order)
 1. The teacher's file for the exam: `.study/livetop/<ExamId>/attachment.txt` (what the test covers). Cover EVERY topic on it, using the teacher's own words and examples.
-2. The textbook on HMH Ed, if a signed-in browser is available (Physics = "HMH Science Dimensions: Physics", Biology, Chemistry = "HMH Science Dimensions: Chemistry" — NOT the "J" book, that is 10th grade). World History is not on HMH.
+2. The class textbook (owner confirmed 2026-12-09):
+   - World History: **AMSCO "AP World History: Modern"** (not HMH). Lesson numbers = AMSCO topics (1.1 East Asia, 1.2 Dar al-Islam, 1.3 South and Southeast Asia, 1.4 the Americas, …), c. 1200–1450 for Unit 1. Use its vocabulary.
+   - Physics, Biology, Chemistry: HMH Ed, if a signed-in browser is available ("HMH Science Dimensions: Physics/Biology/Chemistry" — for Chemistry NOT the "J" book, that is 10th grade).
+   - English: HMH Into Literature G9, plus any separate novel named on Livetop.
 3. Standard course knowledge. Say in `source` what you used.
 
 ## Shape (save into data.json → study_guides, replacing any guide with the same id)
