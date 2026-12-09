@@ -37,3 +37,6 @@ keys.json.bak
 # daily report (local)
 daily-report.txt
 morning-report.txt
+
+# study guide source material (school files, local only)
+.study/

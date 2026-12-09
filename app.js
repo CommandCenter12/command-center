@@ -864,19 +864,69 @@ function guideArt(g) {
     ${nodes.map(n => `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="34" fill="#e8f7fb" stroke="#328cc1" stroke-width="2"/><text x="${n.x.toFixed(1)}" y="${(n.y + 4).toFixed(1)}" text-anchor="middle" fill="#0f4c5c" font-size="11" font-weight="600">${esc(short(n.label))}</text>`).join('')}
   </svg><figcaption>Concept map: the main terms around the topic.</figcaption></figure>`;
 }
-function guideHtml(g) {
-  const sec = (title, inner) => inner ? `<h3>${title}</h3>${inner}` : '';
-  return `<h2>${esc(g.title)}</h2><div class="gmeta">${esc([g.course, g.source, g.created_at ? 'Made ' + new Date(g.created_at).toLocaleDateString() : ''].filter(Boolean).join(' · '))}</div>
-    ${g.summary ? `<p>${esc(g.summary)}</p>` : ''}
-    ${(g.charts || []).map(svgBarChart).join('')}
-    ${(g.el5 || []).length ? `<details class="el5"><summary>👶 Explain More (Like I'm a Baby)</summary>${g.el5.map(s => `<div class="step"><b>${esc(s.title)}</b>${esc(s.text)}</div>`).join('')}</details>` : ''}
-    ${sec('🎯 Memorize this: key terms', (g.key_terms || []).length ? `<dl>${g.key_terms.map(t => `<dt>${esc(t.term)}</dt><dd>${esc(t.definition)}</dd>`).join('')}</dl>` : '')}
-    ${sec('💡 Understand this: main concepts', (g.concepts || []).length ? `<ul>${g.concepts.map(c => `<li>${c.heading ? `<b>${esc(c.heading)}:</b> ` : ''}${esc(c.text)}</li>`).join('')}</ul>` : '')}
-    ${sec('Worked examples', (g.examples || []).length ? g.examples.map(x => `<div class="example"><b>${esc(x.title)}</b><ol>${(x.steps || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>`).join('') : '')}
-    ${guideArt(g)}
-    ${sec('Self-check', (!/arabic/i.test(g.course || '') && (g.practice || []).length) ? g.practice.map((q, i) => `<details><summary>${i + 1}. ${esc(q.q)}</summary><p>${esc(q.a)}</p></details>`).join('') : '')}
-    ${g.tips ? sec('Tips', `<p>${esc(g.tips)}</p>`) : ''}`;
+// Study guide as a one-page "cheat sheet" (boxed panels, sticky note, diagrams), plus print buttons
+// for the guide and for a separate question sheet with an answer key on its own page.
+function guideDue(g) { const d = (g.match && g.match.due) || ''; return d ? new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : ''; }
+function guideSheet(g, forPrint) {
+  const panel = (cls, title, inner) => inner ? `<section class="gs-panel ${cls}"><h3>${title}</h3>${inner}</section>` : '';
+  const li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
+  const checklist = (g.checklist || []).length ? `<ul class="gs-check">${li(g.checklist)}</ul>` : '';
+  const el5 = (g.el5 || []).map(s => `<p><b>${esc(s.title)}:</b> ${esc(s.text)}</p>`).join('');
+  const terms = (g.key_terms || []).length ? `<dl class="gs-terms">${g.key_terms.map(t => `<div><dt>${esc(t.term)}</dt><dd>${esc(t.definition)}</dd></div>`).join('')}</dl>` : '';
+  const figs = (g.figures || []).map(f => { const src = safeImg(f.src); return src ? `<figure class="gs-fig"><img src="${esc(src)}" alt="${esc(f.caption || '')}" loading="lazy"><figcaption>${esc(f.caption || '')}</figcaption></figure>` : ''; }).join('');
+  const concepts = (g.concepts || []).length ? `<ul>${g.concepts.map(c => `<li>${c.heading ? `<b>${esc(c.heading)}:</b> ` : ''}${esc(c.text)}</li>`).join('')}</ul>` : '';
+  const cmp = g.compare && (g.compare.rows || []).length ? `<table class="gs-table"><thead><tr><th>${esc(g.compare.left)}</th><th>${esc(g.compare.right)}</th></tr></thead><tbody>${g.compare.rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</tbody></table>` : '';
+  const examples = (g.examples || []).map(x => `<div class="gs-ex"><b>${esc(x.title)}</b><ol class="gs-steps">${(x.steps || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>`).join('');
+  const noQuiz = /arabic/i.test(g.course || '');
+  const practice = !forPrint && !noQuiz && (g.practice || []).length ? g.practice.map((q, i) => `<details><summary>${i + 1}. ${esc(q.q)}</summary><p>${esc(q.a)}</p></details>`).join('') : '';
+  const must = (g.must_know || []).map(m => `<div class="gs-must-group"><h4>${esc(m.group)}</h4><ul>${li(m.items || [])}</ul></div>`).join('');
+  const notes = `<section class="gs-panel gs-sticky"><h3>My Notes</h3><ul>${g.tips ? `<li>${esc(g.tips)}</li>` : ''}<li></li><li></li><li></li></ul></section>`;
+  const meta = [g.course, guideDue(g) && 'Exam: ' + guideDue(g)].filter(Boolean).join(' · ');
+  const tools = forPrint ? '' : `<div class="gs-tools"><button type="button" class="pill tiny" data-print-guide="${esc(g.id)}">🖨 Print guide</button>${!noQuiz && (g.practice || []).length ? `<button type="button" class="pill tiny" data-print-questions="${esc(g.id)}">🖨 Print questions</button>` : ''}</div>`;
+  const old = (g.figures || []).length ? '' : (g.charts || []).map(svgBarChart).join('') + guideArt(g);
+  return `<div class="gs">${tools}
+    <header class="gs-head"><h2 class="gs-title">${esc(g.title)}</h2><div class="gs-meta">${esc(meta)}</div>${g.summary ? `<p class="gs-sum">${esc(g.summary)}</p>` : ''}</header>
+    <div class="gs-grid">
+      ${panel('gs-blue', '📝 What’s on the test', checklist)}
+      ${panel('gs-green', '👶 Explain it simply', el5)}
+      ${figs ? `<section class="gs-panel gs-wide gs-figs"><h3>🖼 Pictures that explain it</h3>${figs}</section>` : old}
+      ${panel('gs-wide gs-plain', '🎯 Key terms', terms)}
+      ${panel('gs-purple', '💡 Big ideas', concepts)}
+      ${cmp ? panel('gs-plain', '⚖️ ' + esc(g.compare.title || 'Compare'), cmp) : ''}
+      ${panel('gs-wide gs-orange', '✏️ Worked examples', examples)}
+      ${practice ? panel('gs-wide gs-plain', '❓ Quick check (tap to see the answer)', practice) : ''}
+      ${must ? `<section class="gs-panel gs-wide gs-must"><h3>⭐ Things to know before the test</h3><div class="gs-must-cols">${must}</div></section>` : ''}
+      ${notes}
+    </div>
+    <footer class="gs-src">Source: ${esc(g.source || '')}</footer></div>`;
 }
+function guideHtml(g) { return guideSheet(g, false); }
+function questionSheet(g) {
+  const qs = g.practice || [];
+  const meta = [g.course, guideDue(g) && 'Exam: ' + guideDue(g)].filter(Boolean).join(' · ');
+  return `<div class="gs gs-q"><header class="gs-head"><h2 class="gs-title">Practice questions</h2><div class="gs-meta">${esc(g.title)}${meta ? ' · ' + esc(meta) : ''}</div><div class="gs-name">Name: ____________________ &nbsp; Date: __________ &nbsp; Score: ____ / ${qs.length}</div></header>
+    <ol class="gs-qlist">${qs.map(q => `<li><p>${esc(q.q)}</p><div class="gs-lines"><span></span><span></span><span></span></div></li>`).join('')}</ol>
+    <div class="gs-pagebreak"></div>
+    <header class="gs-head"><h2 class="gs-title">Answer key</h2><div class="gs-meta">${esc(g.title)}</div></header>
+    <ol class="gs-key">${qs.map(q => `<li><b>${esc(q.q)}</b><br>${esc(q.a)}</li>`).join('')}</ol></div>`;
+}
+// Print only the chosen sheet: fill #print-area, hide the app with print CSS, wait for the diagrams, print.
+function printSheet(html) {
+  let area = document.getElementById('print-area');
+  if (!area) { area = document.createElement('div'); area.id = 'print-area'; document.body.appendChild(area); }
+  area.innerHTML = html; document.documentElement.classList.add('printing');
+  const imgs = [...area.querySelectorAll('img')].map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; })).filter(Boolean);
+  const done = () => { document.documentElement.classList.remove('printing'); area.innerHTML = ''; };
+  window.addEventListener('afterprint', done, { once: true });
+  Promise.race([Promise.all(imgs), new Promise(r => setTimeout(r, 2500))]).then(() => setTimeout(() => window.print(), 50));
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-print-guide],[data-print-questions]'); if (!b) return;
+  const id = b.dataset.printGuide || b.dataset.printQuestions; const g = guides().find(x => x.id === id); if (!g) return;
+  printSheet(b.dataset.printGuide ? guideSheet(g, true) : questionSheet(g));
+});
+// Tap a diagram to see it full screen.
+$('#guide-view').addEventListener('click', e => { const img = e.target.closest('.gs-fig img'); if (!img) return; $('#lb-img').src = img.src; $('#lb-cap').textContent = img.alt || ''; $('#lightbox').hidden = false; });
 $('#guides-list').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) renderGuides(b.dataset.g); });
 $('#guides-request').addEventListener('click', () => openCommand(studyGuideCommand(null), 'Request a study guide'));
 function studyGuideCommand(a) {
@@ -885,7 +935,7 @@ function studyGuideCommand(a) {
 }
 function requestStudyGuide(id) {
   const a = ((state.data && state.data.assignments) || []).find(x => x.id === id) || allTodos().find(t => t.id === id);
-  const existing = guides().find(g => g.assignment_id === id);
+  const existing = guides().find(g => g.assignment_id === id) || (a && guides().find(g => g.match && g.match.course === a.course && g.match.due === a.due));
   if (existing) { openGuides(existing.id); return; }
   openCommand(studyGuideCommand(a || { title: 'this assignment' }), 'Make Study Guide');
 }

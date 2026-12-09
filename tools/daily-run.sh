@@ -44,6 +44,15 @@ if [ "$(date +%u)" = "7" ]; then bash tools/weekly-sync.sh || echo "weekly sync 
 # 5. School websites every day (Sunday's weekly sync above already did it)
 if [ "$(date +%u)" != "7" ]; then node tools/school-sync.js >/tmp/cc-school.json 2>>"$LOG" || echo "school sync failed"; fi
 
+# 5a. Exams: download each upcoming exam's study-guide files from Livetop (.study/livetop, gitignored), then let
+#     Claude write or refresh the study guide for any exam that has none or whose teacher file changed (owner asked 2026-12-09).
+node tools/livetop-exam.js --upcoming >/tmp/cc-exams.json 2>>"$LOG" || echo "exam materials failed"
+NEED="$(node tools/guide-todo.js 2>>"$LOG")"
+if [ -n "$NEED" ]; then
+  GPROMPT="Write Command Center study guides for these upcoming exams, following tools/STUDY-GUIDE-FORMAT.md exactly (read it first). Exams: $NEED"
+  claude -p "$GPROMPT" --permission-mode acceptEdits --allowedTools "Read" "Write" "Edit" "Bash(node *)" "Bash(python3 *)" || echo "study guide run failed"
+fi
+
 # 5b. Robinhood screenshots (read only, own browser profile; the owner asked for this on 2026-12-08)
 SHOTS="$(node tools/rh-shots.js 2>&1 | tail -1)"; echo "$SHOTS"
 
