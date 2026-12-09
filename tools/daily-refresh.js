@@ -33,6 +33,24 @@ prune('todos', t => !t.done && !(parse(t.due) && dayDiff(parse(t.due)) < -7), 'o
 prune('alerts', a => !(a.expires && parse(a.expires) < now) && !(parse(a.due) && dayDiff(parse(a.due)) < 0), 'expired alert(s)');
 prune('important', a => !(a.expires && parse(a.expires) < now) && !(parse(a.due) && dayDiff(parse(a.due)) < 0), 'expired important item(s)');
 
+// Clean leftover HTML out of scraped titles, then drop duplicate Livetop assignments (same course, same due date, same words).
+function cleanTitle(v) {
+  let t = String(v ?? '');
+  for (let k = 0; k < 2; k++) t = t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+  if (/[<>]|onclick=|class="/i.test(t)) { const k = t.lastIndexOf('>'); if (k >= 0) t = t.slice(k + 1); t = t.replace(/<[^>]*$/, ''); }
+  return t.replace(/\s+/g, ' ').trim();
+}
+{
+  let fixed = 0;
+  for (const key of ['assignments', 'events', 'todos', 'alerts', 'important']) for (const x of (Array.isArray(data[key]) ? data[key] : [])) {
+    if (x && typeof x.title === 'string') { const c = cleanTitle(x.title); if (c !== x.title) { x.title = c; fixed++; } }
+  }
+  if (fixed) report.removed.push(`leftover HTML from ${fixed} title(s)`);
+  const seen = new Map(); const before = (data.assignments || []).length;
+  data.assignments = (data.assignments || []).filter(a => { const k = `${a.course || ''}|${String(a.due).slice(0, 10)}|${a.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}`; if (seen.has(k)) { if (a.status === 'done') seen.get(k).status = 'done'; return false; } seen.set(k, a); return true; });
+  if (data.assignments.length < before) report.removed.push(`${before - data.assignments.length} duplicate assignment(s)`);
+}
+
 const s = data.stocks || {};
 const stockAge = parse(s.as_of) ? (now - parse(s.as_of)) / DAY : 999;
 if (stockAge > 7) {

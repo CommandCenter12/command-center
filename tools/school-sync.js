@@ -87,7 +87,12 @@ async function livetop() {
 
 /* Turn each course's Tasks table into assignments. Exported shape matches data.assignments. */
 async function parseLivetopTasks(ids, fetchCourse) {
-  const strip = h => h.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+  // Tags are matched quote-aware (attributes such as onclick or tooltips can contain '>' or even HTML), then entities are
+  // decoded; if anything tag-like is still left (double-escaped tooltips), keep only the text after the last '>'.
+  const decode = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const strip = h => { let t = decode(h.replace(/<(?:"[^"]*"|'[^']*'|[^'">])*>/g, ' ')); t = decode(t);
+    if (/[<>]|onclick=|class="/i.test(t)) { const k = t.lastIndexOf('>'); const lead = (t.match(/^\s*(Exam|Assignment|Quiz|Homework|Task|Project)\b/i) || [])[1]; t = t.slice(k + 1).replace(/<[^>]*$/, ''); if (lead) t = `${t} ${lead}`; }
+    return t.replace(/\s+/g, ' ').trim(); };
   const out = [];
   for (const id of ids) {
     const html = await fetchCourse(id); if (!html) continue;

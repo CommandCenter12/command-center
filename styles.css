@@ -666,3 +666,7 @@ body {
 .widget { background: linear-gradient(180deg, #eaf5fd 0%, #ffffff 55%); }
 .icon .glyph-text { color: #fff; font-weight: 700; }
 .dock { background: rgba(225, 240, 251, .78); border: 1px solid #cfe4f3; }
+
+/* Long lists scroll inside their card instead of stretching the page; long titles wrap and stay readable. */
+#important-list, #todo-list { max-height: 460px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.list .title, #brief-deadlines li > span:last-child, #brief-priorities li > span:last-child { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

@@ -375,15 +375,38 @@ function renderHeader() {
 /* ------------------------------------------------------------- items / todo */
 function allItems() {
   const d = state.data || {}; const items = [];
-  (d.assignments || []).forEach(a => items.push({ ...a, kind: 'assignment', date: parseDate(a.due) }));
-  (d.events || []).forEach(e => items.push({ ...e, kind: 'event', date: parseDate(e.start) }));
+  (d.assignments || []).forEach(a => items.push({ ...cleanItem(a), kind: 'assignment', date: parseDate(a.due) }));
+  (d.events || []).forEach(e => items.push({ ...cleanItem(e), kind: 'event', date: parseDate(e.start) }));
   return items.filter(i => i.date).sort((a, b) => a.date - b.date);
+}
+/* Scraped titles sometimes carry leftover HTML (e.g. Livetop's 'Exam</span>" class="tg-link" onclick=...>Title'). Keep only the readable text. */
+function cleanTitle(v) {
+  let t = String(v ?? '');
+  for (let k = 0; k < 2; k++) t = t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+  if (/[<>]|onclick=|class="/i.test(t)) { const k = t.lastIndexOf('>'); if (k >= 0) t = t.slice(k + 1); t = t.replace(/<[^>]*$/, ''); }
+  return t.replace(/\s+/g, ' ').trim();
+}
+const cleanItem = x => (x && typeof x.title === 'string') ? { ...x, title: cleanTitle(x.title) } : x;
+/* The same exam or deadline can arrive from several places (Livetop, the morning sync's alerts, Calendar).
+   Two items on the same day whose titles say the same thing (ignoring dates, course in brackets, punctuation) are one item. */
+const DUP_STOP = new Set(['the', 'a', 'an', 'for', 'of', 'to', 'on', 'in', 'deadline', 'due', 'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec']);
+const dupWords = t => String(t || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w && !DUP_STOP.has(w) && !/^\d+(st|nd|rd|th)?$/.test(w));
+const dupRank = i => (i.kind === 'assignment' || i.source === 'assignment') ? 0 : i.kind === 'event' ? 1 : 2;
+function dedupeItems(list, dateOf) {
+  const kept = [];
+  for (const it of [...list].sort((a, b) => dupRank(a) - dupRank(b))) {
+    const d = dateOf(it), day = d ? d.toDateString() : '', w = dupWords(it.title);
+    const twin = kept.find(k => { if (k.id === it.id) return true; const kd = dateOf(k); if (!w.length || (kd ? kd.toDateString() : '') !== day) return false; const kw = dupWords(k.title); const [a, b] = w.length <= kw.length ? [w, kw] : [kw, w]; return a.length > 0 && a.every(x => b.includes(x)); });
+    if (twin) { if (it.priority === 'high') twin.priority = 'high'; continue; }
+    kept.push({ ...it });
+  }
+  return kept;
 }
 const prioClass = p => p === 'high' ? 'high' : p === 'low' ? 'low' : 'med';
 function alertItems() {
   const d = state.data || {}; const now = Date.now();
   return [...(d.alerts || []), ...(d.important || [])].filter(x => x && x.title && (!x.expires || new Date(x.expires) > now))
-    .map(x => ({ ...x, kind: x.kind || 'alert', date: parseDate(x.due || x.start) || new Date() }));
+    .map(x => ({ ...cleanItem(x), kind: x.kind || 'alert', date: parseDate(x.due || x.start) || new Date() }));
 }
 /* One action per item, chosen by what it really is: video call, form, schoolwork, or a plain deadline/event. */
 const VIDEO_RE = /(^|\.)(zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com)\b/i;
@@ -410,14 +433,13 @@ function itemAction(i) {
 function deadlineItems() {
   const ts = todoState();
   const fromEvents = allItems().filter(i => i.kind === 'event' && ['form', 'deadline'].includes(itemKind(i).type) || /\bdeadline\b|\bdue\b/i.test(i.kind === 'event' ? i.title || '' : ''));
-  return [...allItems().filter(i => i.kind === 'assignment'), ...fromEvents, ...alertItems()]
-    .filter(i => i.date && dayDiff(i.date) >= 0 && !ts.done[i.id] && i.status !== 'done')
-    .filter((x, k, arr) => arr.findIndex(y => y.id === x.id) === k).sort((x, y) => x.date - y.date);
+  return dedupeItems([...allItems().filter(i => i.kind === 'assignment'), ...fromEvents, ...alertItems()]
+    .filter(i => i.date && dayDiff(i.date) >= 0 && !ts.done[i.id] && i.status !== 'done'), i => i.date).sort((x, y) => x.date - y.date);
 }
 function renderImportant() {
   const ts = todoState();
   const dated = allItems().filter(i => (i.kind === 'event' ? dayDiff(i.date) >= 0 : dayDiff(i.date) >= 0 && dayDiff(i.date) <= 14) && !ts.done[i.id] && i.status !== 'done');
-  const items = [...alertItems().filter(x => !ts.done[x.id]), ...dated].sort((x, y) => (x.priority === 'high' ? 0 : 1) - (y.priority === 'high' ? 0 : 1) || x.date - y.date).slice(0, 7);
+  const items = dedupeItems([...alertItems().filter(x => !ts.done[x.id]), ...dated], i => i.date).sort((x, y) => (x.priority === 'high' ? 0 : 1) - (y.priority === 'high' ? 0 : 1) || x.date - y.date).slice(0, 10);
   $('#imp-count').textContent = items.length ? `${items.length} upcoming` : '';
   $('#important-list').innerHTML = items.length ? items.map(i => {
     const n = dayDiff(i.date);
@@ -435,7 +457,7 @@ function allTodos() {
   [...(d.events || []).filter(e => ['form', 'deadline'].includes(itemKind(e).type) && /form|sign[- ]?up|regist|deadline|due/i.test(e.title || '')), ...(d.alerts || [])].forEach(e => { if (!base.some(t => t.id === e.id)) base.push({ id: e.id, title: e.title, due: e.due || e.start, priority: e.priority, course: e.source, source: 'deadline' }); });
   ts.custom.forEach(c => base.push({ ...c, source: 'custom' }));
   const weekAgo = Date.now() - 7 * 864e5, dayAgo = Date.now() - 864e5;
-  return base.filter(t => !ts.removed[t.id]).filter(t => { const dd = parseDate(t.due); if (t.source !== 'custom' && dd && dd < weekAgo) return false; const doneAt = ts.done[t.id]; return !(typeof doneAt === 'number' && doneAt < dayAgo); }).map(t => ({ ...t, done: !!ts.done[t.id] || t.done === true, dueDate: parseDate(t.due) }))
+  return dedupeItems(base.map(cleanItem), t => parseDate(t.due)).filter(t => !ts.removed[t.id]).filter(t => { const dd = parseDate(t.due); if (t.source !== 'custom' && dd && dd < weekAgo) return false; const doneAt = ts.done[t.id]; return !(typeof doneAt === 'number' && doneAt < dayAgo); }).map(t => ({ ...t, done: !!ts.done[t.id] || t.done === true, dueDate: parseDate(t.due) }))
     .sort((a, b) => (a.done - b.done) || ((a.dueDate || 8.64e15) - (b.dueDate || 8.64e15)));
 }
 function renderTodo() {
