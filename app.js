@@ -424,11 +424,12 @@ function itemKind(i) {
 function itemAction(i) {
   const k = itemKind(i); const link = (label, title) => `<a class="pill tiny" href="${esc(k.url)}" target="_blank" rel="noopener" title="${esc(title)}">${label}</a>`;
   const src = i.source && i.kind === 'alert' ? `<span class="tag gray">${esc(i.source)}</span>` : '';
+  const gb = guideFor(i.id, i) ? `<button type="button" class="pill tiny" data-guide="${esc(i.id)}" title="Open the study guide">📘 Show study guide</button>` : '';
   if (k.type === 'video') return link('🎥 Join', 'Join the video call');
   if (k.type === 'form') return k.url ? link('📝 Open Form', 'Open the online form') : `<span class="tag gray" title="Online form">📝 Form</span>${src}`;
-  if (k.type === 'work') return `${k.url ? link('📖 Open', 'Open the assignment') : ''}${i.kind === 'assignment' && guideFor(i.id) ? `<button type="button" class="pill tiny" data-guide="${esc(i.id)}" title="Open the study guide">📘 Study guide</button>` : ''}` || '<span class="tag gray">📖</span>';
+  if (k.type === 'work') return `${k.url ? link('📖 Open', 'Open the assignment') : ''}${gb}` || '<span class="tag gray">📖</span>';
   const icon = k.type === 'event' ? '📅' : '🚩';
-  return `${k.url ? link(icon + ' Open', 'Open') : `<span class="tag gray" title="${k.type === 'event' ? 'Event' : 'Deadline'}">${icon}</span>`}${src}`;
+  return `${k.url ? link(icon + ' Open', 'Open') : `<span class="tag gray" title="${k.type === 'event' ? 'Event' : 'Deadline'}">${icon}</span>`}${src}${gb}`;
 }
 function deadlineItems() {
   const ts = todoState();
@@ -467,7 +468,7 @@ function renderTodo() {
     const due = t.dueDate ? `<span class="${dayDiff(t.dueDate) < 0 && !t.done ? 'down' : ''}">${esc(relDay(t.dueDate))}</span>` : '';
     const sub = [t.course, due].filter(Boolean).join(' · ');
     const flag = t.priority === 'high' ? '<span class="flag" title="High priority">🚩</span>' : '';
-    const guide = (t.kind === 'assignment' || t.source === 'assignment') && !t.done && guideFor(t.id) ? `<button type="button" class="pill tiny" data-guide="${esc(t.id)}">📘 Study guide</button>` : '';
+    const guide = !t.done && guideFor(t.id, t) ? `<button type="button" class="pill tiny" data-guide="${esc(t.id)}">📘 Show study guide</button>` : '';
     return `<li class="${t.done ? 'done' : ''}" data-id="${esc(t.id)}"><button type="button" class="check ${t.done ? 'on' : ''}" aria-label="Toggle done">${t.done ? '✓' : ''}</button><div class="body"><div class="title">${esc(t.title)} ${flag}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="acts">${guide}<button type="button" class="cross" aria-label="Cross out" title="Cross out">✕</button><button type="button" class="trash" aria-label="Delete this and its study guide" title="Delete this and its study guide">🗑</button></div></li>`;
   }).join('') : '<li class="empty">No reminders yet.</li>';
 }
@@ -929,11 +930,15 @@ document.addEventListener('click', e => {
 $('#guide-view').addEventListener('click', e => { const img = e.target.closest('.gs-fig img'); if (!img) return; $('#lb-img').src = img.src; $('#lb-cap').textContent = img.alt || ''; $('#lightbox').hidden = false; });
 $('#guides-list').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) renderGuides(b.dataset.g); });
 // The morning sync writes guides by itself, so the button only shows when a guide exists.
-function guideFor(id) {
-  const a = ((state.data && state.data.assignments) || []).find(x => x.id === id) || allTodos().find(t => t.id === id);
-  return guides().find(g => g.assignment_id === id) || (a && guides().find(g => g.match && g.match.course === a.course && g.match.due === a.due)) || null;
+function guideFor(id, item) {
+  const a = ((state.data && state.data.assignments) || []).find(x => x.id === id) || allTodos().find(t => t.id === id) || item;
+  if (!a) return null;
+  const word = c => String(c || '').toLowerCase().replace(/\b(i|ii|iii|ap|modern)\b/g, ' ').trim().split(/\s+/)[0] || '#';
+  const title = String(a.title || '').toLowerCase(); const due = String(a.due || '').slice(0, 10);
+  // Same guide for the To-do item and the Most Important card: by id, else by course + exam date.
+  return guides().find(g => g.assignment_id === id) || guides().find(g => g.match && g.match.due === due && (g.match.course === a.course || title.includes(word(g.match.course)))) || null;
 }
-function requestStudyGuide(id) { const g = guideFor(id); if (g) openGuides(g.id); else toast('No study guide yet. The morning sync makes one before each test.'); }
+function requestStudyGuide(id) { const g = guideFor(id, [...((state.data && state.data.important) || []), ...((state.data && state.data.alerts) || [])].find(x => x.id === id)); if (g) openGuides(g.id); else toast('No study guide yet. The morning sync makes one before each test.'); }
 function openCommand(text, title) { $('#cmd-desc').textContent = 'This page can\'t talk to Claude directly, so copy (or share) this message and paste it to Claude. Claude will do the work and publish the result back here.'; $('#cmd-title').textContent = title || 'Send to Claude'; $('#cmd-text').textContent = text; $('#cmd-share').hidden = !navigator.share; openSheet($('#sheet-cmd')); }
 $('#cmd-copy').addEventListener('click', () => copyText($('#cmd-text').textContent));
 $('#cmd-share').addEventListener('click', () => navigator.share({ title: 'For Claude', text: $('#cmd-text').textContent }).catch(() => {}));
