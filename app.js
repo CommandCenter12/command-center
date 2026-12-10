@@ -426,7 +426,7 @@ function itemAction(i) {
   const src = i.source && i.kind === 'alert' ? `<span class="tag gray">${esc(i.source)}</span>` : '';
   if (k.type === 'video') return link('🎥 Join', 'Join the video call');
   if (k.type === 'form') return k.url ? link('📝 Open Form', 'Open the online form') : `<span class="tag gray" title="Online form">📝 Form</span>${src}`;
-  if (k.type === 'work') return `${k.url ? link('📖 Open', 'Open the assignment') : ''}${i.kind === 'assignment' ? `<button type="button" class="pill tiny" data-guide="${esc(i.id)}" title="Make Study Guide">📘 Study guide</button>` : ''}` || '<span class="tag gray">📖</span>';
+  if (k.type === 'work') return `${k.url ? link('📖 Open', 'Open the assignment') : ''}${i.kind === 'assignment' && guideFor(i.id) ? `<button type="button" class="pill tiny" data-guide="${esc(i.id)}" title="Open the study guide">📘 Study guide</button>` : ''}` || '<span class="tag gray">📖</span>';
   const icon = k.type === 'event' ? '📅' : '🚩';
   return `${k.url ? link(icon + ' Open', 'Open') : `<span class="tag gray" title="${k.type === 'event' ? 'Event' : 'Deadline'}">${icon}</span>`}${src}`;
 }
@@ -467,7 +467,7 @@ function renderTodo() {
     const due = t.dueDate ? `<span class="${dayDiff(t.dueDate) < 0 && !t.done ? 'down' : ''}">${esc(relDay(t.dueDate))}</span>` : '';
     const sub = [t.course, due].filter(Boolean).join(' · ');
     const flag = t.priority === 'high' ? '<span class="flag" title="High priority">🚩</span>' : '';
-    const guide = (t.kind === 'assignment' || t.source === 'assignment') && !t.done ? `<button type="button" class="pill tiny" data-guide="${esc(t.id)}">📘 Study guide</button>` : '';
+    const guide = (t.kind === 'assignment' || t.source === 'assignment') && !t.done && guideFor(t.id) ? `<button type="button" class="pill tiny" data-guide="${esc(t.id)}">📘 Study guide</button>` : '';
     return `<li class="${t.done ? 'done' : ''}" data-id="${esc(t.id)}"><button type="button" class="check ${t.done ? 'on' : ''}" aria-label="Toggle done">${t.done ? '✓' : ''}</button><div class="body"><div class="title">${esc(t.title)} ${flag}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="acts">${guide}<button type="button" class="cross" aria-label="Cross out" title="Cross out">✕</button><button type="button" class="trash" aria-label="Delete this and its study guide" title="Delete this and its study guide">🗑</button></div></li>`;
   }).join('') : '<li class="empty">No reminders yet.</li>';
 }
@@ -847,9 +847,9 @@ function guides() { return (state.data && state.data.study_guides) || []; }
 function openGuides(id) { openSheet($('#sheet-guides')); renderGuides(id); }
 function renderGuides(activeId) {
   const g = guides(); const list = $('#guides-list');
-  list.innerHTML = g.length ? g.map(x => `<li><button type="button" data-g="${esc(x.id)}" class="${x.id === activeId ? 'active' : ''}"><b>${esc(x.title)}</b><span>${esc([x.course, x.created_at ? new Date(x.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''].filter(Boolean).join(' · '))}</span></button></li>`).join('') : '<li class="muted small" style="padding:8px">No study guides yet. Press “Make Study Guide” on an assignment, then paste the command to Claude.</li>';
+  list.innerHTML = g.length ? g.map(x => `<li><button type="button" data-g="${esc(x.id)}" class="${x.id === activeId ? 'active' : ''}"><b>${esc(x.title)}</b><span>${esc([x.course, x.created_at ? new Date(x.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''].filter(Boolean).join(' · '))}</span></button></li>`).join('') : '<li class="muted small" style="padding:8px">No study guides yet. They appear automatically before each test.</li>';
   const active = g.find(x => x.id === activeId) || g[0];
-  $('#guide-view').innerHTML = active ? guideHtml(active) : '<p class="muted">Pick a study guide on the left, or press “Make Study Guide” on any assignment.</p>';
+  $('#guide-view').innerHTML = active ? guideHtml(active) : '<p class="muted">Pick a study guide on the left. New ones appear automatically before each test.</p>';
 }
 // A simple picture for each guide: the title in the middle, its key terms around it.
 function guideArt(g) {
@@ -928,17 +928,12 @@ document.addEventListener('click', e => {
 // Tap a diagram to see it full screen.
 $('#guide-view').addEventListener('click', e => { const img = e.target.closest('.gs-fig img'); if (!img) return; $('#lb-img').src = img.src; $('#lb-cap').textContent = img.alt || ''; $('#lightbox').hidden = false; });
 $('#guides-list').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) renderGuides(b.dataset.g); });
-$('#guides-request').addEventListener('click', () => openCommand(studyGuideCommand(null), 'Request a study guide'));
-function studyGuideCommand(a) {
-  const what = a ? `"${a.title}"${a.course ? ` for ${a.course}` : ''}${a.due ? ` (due ${a.due})` : ''}` : 'my next assignment';
-  return `Make me a study guide for ${what}.\n\nUse the /morning-sync study-guide procedure: open HMH Ed, find the matching textbook chapter/lesson, read the sections that cover this topic, and write the guide in simple 9th-grade language with key terms, main concepts and worked examples. Do not add self-check tests or quiz questions for Arabic classes. Save it into data.json under study_guides and run ./publish.sh so it shows up in my Study Guides app.`;
-}
-function requestStudyGuide(id) {
+// The morning sync writes guides by itself, so the button only shows when a guide exists.
+function guideFor(id) {
   const a = ((state.data && state.data.assignments) || []).find(x => x.id === id) || allTodos().find(t => t.id === id);
-  const existing = guides().find(g => g.assignment_id === id) || (a && guides().find(g => g.match && g.match.course === a.course && g.match.due === a.due));
-  if (existing) { openGuides(existing.id); return; }
-  openCommand(studyGuideCommand(a || { title: 'this assignment' }), 'Make Study Guide');
+  return guides().find(g => g.assignment_id === id) || (a && guides().find(g => g.match && g.match.course === a.course && g.match.due === a.due)) || null;
 }
+function requestStudyGuide(id) { const g = guideFor(id); if (g) openGuides(g.id); else toast('No study guide yet. The morning sync makes one before each test.'); }
 function openCommand(text, title) { $('#cmd-desc').textContent = 'This page can\'t talk to Claude directly, so copy (or share) this message and paste it to Claude. Claude will do the work and publish the result back here.'; $('#cmd-title').textContent = title || 'Send to Claude'; $('#cmd-text').textContent = text; $('#cmd-share').hidden = !navigator.share; openSheet($('#sheet-cmd')); }
 $('#cmd-copy').addEventListener('click', () => copyText($('#cmd-text').textContent));
 $('#cmd-share').addEventListener('click', () => navigator.share({ title: 'For Claude', text: $('#cmd-text').textContent }).catch(() => {}));
@@ -949,10 +944,7 @@ function runCommand(raw) {
   if ((m = t.match(/^(?:add|remind me to|todo:?|task:?)\s+(.+?)(?:\s+to my (?:list|to-?do(?: list)?|reminders|tasks))?\.?$/i))) { addTodo(cap(m[1].trim())); toast('Added to your list'); return; }
   if (/^(buy|sell)\b/.test(l)) { toast('The bot decides trades itself (Halal gate, $10 max risk, 3/3 committee). Asking OpenVerse AI instead.', 4200); askOpenVerse(t); return; }
   if (/^(make|create|give|write)( me)?( a| an)? (personal )?(test|quiz)\b/.test(l)) { generateTest(t.replace(/^(make|create|give|write)( me)?( a| an)? (personal )?(test|quiz)\b\s*(on|about|for)?\s*/i, '') || 'my recent class work'); return; }
-  if (/study guide/.test(l)) {
-    const a = ((state.data && state.data.assignments) || []).find(x => l.includes((x.course || '').toLowerCase()) && x.course) ;
-    openCommand(a ? studyGuideCommand(a) : t + '\n\n(Use the /morning-sync study-guide procedure: open HMH Ed, read the matching chapter, write a 9th-grade study guide, save it to data.json and run ./publish.sh.)', 'Make Study Guide'); return;
-  }
+  if (/study guide/.test(l)) { const c = guides().find(g => g.course && l.includes(g.course.toLowerCase())); openGuides(c ? c.id : undefined); return; }
   if ((m = l.match(/^(?:open|launch|go to)\s+(.+)/))) { const name = m[1].trim(); const a = allApps().find(x => x.name.toLowerCase().includes(name) || x.id === name); if (a) { if (a.builtin) openBuiltin(a.builtin); else window.open(safeUrl(a.url), '_blank', 'noopener'); return; } }
   if (/^(open\s+)?(stocks|portfolio|robinhood|paper)/.test(l)) { openStocks(); return; }
   if (/^lock/.test(l)) { lockNow(); return; }
