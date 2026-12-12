@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "device": "Mac mini",
+  "updated_at": "2026-12-12T13:55:19Z",
+  "awake": true,
+  "uptime_hours": 136.9,
+  "trigger": "schedule",
+  "last_scan": {
+    "date": "2026-12-11",
+    "time_et": "11:30",
+    "at": "2026-12-11T16:30:00Z",
+    "verdict": "SHADOW"
+  },
+  "last_decision": null,
+  "buckets": [
+    {
+      "bucket": "intraday_dip",
+      "name": "Midday dip",
+      "target_pct": 55,
+      "alloc_pct": 0,
+      "open_positions": 0
+    },
+    {
+      "bucket": "insider_politician",
+      "name": "Insider/politician copy",
+      "target_pct": 20,
+      "alloc_pct": 0,
+      "open_positions": 0
+    },
+    {
+      "bucket": "buffett_quality",
+      "name": "Buffett Quality",
+      "target_pct": 25,
+      "alloc_pct": 0,
+      "open_positions": 0
+    }
+  ]
+}
