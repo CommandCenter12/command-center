@@ -1251,6 +1251,19 @@ async function sealState(obj) {
   const iv = rand(12); const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, state.key, enc.encode(JSON.stringify(obj))));
   const out = new Uint8Array(32 + ct.length); out.set(enc.encode('CCE1'), 0); out.set(state.salt, 4); out.set(iv, 20); out.set(ct, 32); return out;
 }
+/* Bot orders: Accept / Decline go to the Mac mini as an encrypted file on the "bot-inbox" branch (ntfy.sh refuses
+   posts from web pages). Only files that decrypt with the passcode count; the bot re-checks the nonce like a phone reply. */
+window.ccSendBotAnswer = async ans => {
+  const tok = lsGet(SYNC.token, ''); if (!tok) throw new Error('add your GitHub token in Settings first (the same one that saves your to-dos)');
+  if (!state.key) throw new Error('unlock first');
+  const { owner, repo } = syncRepo(); const at = new Date().toISOString();
+  const name = `answers/${String(ans.nonce).replace(/[^\w-]/g, '')}-${ans.answer === 'yes' ? 'yes' : 'no'}-${Date.now()}.enc`;
+  const bytes = await sealState({ nonce: ans.nonce, id: ans.id, answer: ans.answer === 'yes' ? 'yes' : 'no', at, source: 'cc' });
+  const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${name}`, { method: 'PUT',
+    headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: 'Bot answer', content: bytesToB64(bytes), branch: 'bot-inbox' }) });
+  if (!r.ok) throw new Error(r.status === 404 || r.status === 422 ? 'the bot inbox is not set up yet' : ghErr(r.status));
+};
 let syncTimer = null, pushing = false;
 function scheduleSync() {
   if (!state.unlocked || !lsGet(SYNC.token, '')) return;

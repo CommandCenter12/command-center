@@ -1,6 +1,6 @@
 /* Command Center: accept or decline the trading bot's trade proposals here, like the phone's Yes / No.
    Data: bot.enc (decrypted with the passcode) -> trading_bot.approvals = { mode, pending[], history[], reply{} }.
-   A click sends the same Yes / No the phone sends, over the bot's own reply channel, so the bot runs every
+   A click sends the same Yes / No the phone sends (as an encrypted answer the Mac mini picks up), so the bot runs every
    one of its usual checks. The item leaves "Pending" at once and shows in "Past orders" with Undo while the
    bot allows it. Exposes window.BotApprovals = { render(el, tb) }. */
 (() => {
@@ -27,15 +27,9 @@
   }
 
   async function send(reply, item, decision) {
-    if (!reply || !(reply.url_template || reply.url)) throw new Error('The bot has not shared its reply channel yet.');
     if (!item.nonce) throw new Error('This order is too old to change here.');
-    const body = fill(decision === 'yes' ? reply.yes_body : reply.no_body, item);
-    if (!body) throw new Error('No reply format for ' + decision);
-    // url_template carries the nonce and the Command Center tag in the URL, so this is a simple request (no CORS preflight).
-    const url = reply.url_template ? fill(reply.url_template, item).replace(/ /g, '+') : reply.url;
-    const headers = reply.url_template ? { 'Content-Type': 'text/plain' } : (reply.headers ? Object.fromEntries(Object.entries(reply.headers).map(([k, v]) => [k, fill(v, item)])) : {});
-    const r = await fetch(url, { method: reply.method || 'POST', headers, body, cache: 'no-store' });
-    if (!r.ok) throw new Error('The reply channel answered ' + r.status);
+    if (!window.ccSendBotAnswer) throw new Error('Reload the page and try again.');
+    await window.ccSendBotAnswer({ nonce: item.nonce, id: item.id, answer: decision });
   }
 
   function row(x, extra) {
@@ -87,7 +81,7 @@
     try {
       await send(a.reply, item, decision);
       const o = sentMap(); o[id + ':' + decision] = { id, decision, at: Date.now(), item: { nonce: item.nonce, ticker: item.ticker, side: item.side, qty: item.qty, limit: item.limit, stop: item.stop, target: item.target } }; save(o);
-      if (window.toast) window.toast(`${decision === 'yes' ? 'Accepted' : 'Declined'} ${item.ticker}. The bot will confirm on your phone.`);
+      if (window.toast) window.toast(`${decision === 'yes' ? 'Accepted' : 'Declined'} ${item.ticker}. The bot confirms on your phone in about 30 seconds.`);
       rerender();
     } catch (e) {
       btn.disabled = false;
