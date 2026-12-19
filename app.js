@@ -315,7 +315,7 @@ function onUnlocked(data, restored) {
 }
 function lockNow(reason) {
   state.urls.forEach(u => URL.revokeObjectURL(u)); state.urls = [];
-  state.data = null; state.key = null; state.salt = null; state.passcode = null; state.unlocked = false; state.shotsLoaded = false;
+  state.data = null; state.key = null; state.salt = null; state.passcode = null; state.unlocked = false; state.shotsLoaded = false; liveBot = null; renderApprovals();
   keyCache.clear();
   try { sessionStorage.removeItem(SS_KEY); } catch { /* ignore */ }
   $$('.sheet.open').forEach(s => closeSheet(s));
@@ -813,7 +813,7 @@ async function loadLive() {
     const r = await fetch(base + 'bot.enc?t=' + Date.now(), { cache: 'no-store' });
     if (r.ok) { const buf = await r.arrayBuffer(); const { salt } = parseEnc(buf); const key = await keyForSalt(salt); liveBot = JSON.parse(dec.decode(await decryptBuf(buf, key))); }
   } catch { /* not published yet, or other key */ }
-  if (state.unlocked) { renderBriefing(); renderImportant(); if ($('#sheet-stocks').classList.contains('open')) renderStocks(); }
+  if (state.unlocked) { renderApprovals(); renderBriefing(); renderImportant(); if ($('#sheet-stocks').classList.contains('open')) renderStocks(); }
 }
 function fmtCap(n) { n = +n; if (n >= 1e12) return '$' + (n / 1e12).toFixed(2) + 'T'; if (n >= 1e9) return '$' + (n / 1e9).toFixed(1) + 'B'; if (n >= 1e6) return '$' + (n / 1e6).toFixed(0) + 'M'; return money(n, 0); }
 $('#pane-holdings').addEventListener('click', e => {
@@ -1198,7 +1198,8 @@ function renderGoalWidget() {
   if (!body.querySelector('#bot-portfolio-front')) body.innerHTML = '<div id="bot-portfolio-front"></div><div class="form-actions" style="justify-content:flex-end;margin-top:8px"><button type="button" class="pill accent" id="pt-open">Open Portfolio</button></div>';
   if (window.BotPortfolio) window.BotPortfolio.render($('#bot-portfolio-front'), bot(), spyData());
 }
-function renderAll() { renderGoalWidget(); renderPrinter(); renderMacStatus(); renderHeader(); renderBriefing(); renderImportant(); renderTodo(); renderApps(); if ($('#sheet-stocks').classList.contains('open')) renderStocks(); }
+function renderApprovals() { if (window.BotApprovals) window.BotApprovals.render($('#bot-approvals'), state.unlocked ? bot() : null); }
+function renderAll() { renderApprovals(); renderGoalWidget(); renderPrinter(); renderMacStatus(); renderHeader(); renderBriefing(); renderImportant(); renderTodo(); renderApps(); if ($('#sheet-stocks').classList.contains('open')) renderStocks(); }
 setInterval(() => { tickClock(); if (state.unlocked) renderHeader(); }, 15000);
 
 const pinEl = $('#pin');
@@ -1318,7 +1319,7 @@ async function refreshRemote() {
   finally { refreshing = false; }
 }
 setInterval(refreshRemote, REFRESH_MS);
-setInterval(() => { if (state.unlocked) loadLive(); }, 5 * 60 * 1000);
+setInterval(() => { if (state.unlocked) loadLive(); }, 60 * 1000);   // every minute, so new bot orders show up quickly
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !state.unlocked) return;
   refreshRemote(); fetchMacStatus(); checkAppUpdate();

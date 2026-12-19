@@ -52,3 +52,21 @@ ul.rules li{padding:7px 0;border-top:1px solid rgba(127,127,127,.15);display:fle
 ul.rules li span{font-size:.85em;opacity:.75}
 .list .bar.alert{background:#ff9f0a}
 .pt-mini{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}.pt-val{font-size:1.6em;font-weight:700}
+
+/* ---- Bot orders: accept / decline (approvals.js) ---- */
+.approvals .card-head { display: flex; align-items: center; gap: 8px; }
+.approvals .card-head h2 { margin: 0; font-size: 17px; }
+.ap-mode { margin-left: auto; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; padding: 3px 8px; border-radius: 8px; }
+.ap-mode.practice { background: rgba(255,214,10,.16); color: #ffd60a; }
+.ap-mode.live { background: rgba(255,69,58,.18); color: #ff453a; }
+.ap-k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .65; margin: 12px 0 6px; }
+.ap-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--border, rgba(255,255,255,.14)); border-radius: var(--radius-sm, 14px); margin-bottom: 8px; }
+.ap-item.past { opacity: .85; }
+.ap-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ap-main span, .ap-when { font-size: 13px; opacity: .75; }
+.ap-when { flex-basis: 100%; order: 3; }
+.ap-btns { display: flex; gap: 8px; }
+.ap-yes { background: rgba(48,209,88,.18); color: #30d158; }
+.ap-no { background: rgba(255,69,58,.16); color: #ff453a; }
+.ap-past summary { cursor: pointer; font-size: 13px; opacity: .75; margin: 8px 0; }
+.ap-note, .ap-empty { font-size: 12px; opacity: .65; margin: 8px 0 0; }
