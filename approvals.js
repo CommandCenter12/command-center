@@ -47,6 +47,12 @@
     const hist = a.history || [];
     const seen = new Set(hist.map(h => h.id + ':' + h.decision));
     for (const [k, v] of Object.entries(sent)) if (seen.has(v.id + ':' + v.decision)) delete sent[k];   // the bot confirmed it
+    // Sent more than 2 minutes ago and the bot still lists it as waiting: it didn't get through, so show it again.
+    for (const [k, v] of Object.entries(sent)) {
+      if (Date.now() - v.at > 120000 && (a.pending || []).some(p => p.id === v.id) && !hist.some(h => h.id === v.id && h.decision)) {
+        delete sent[k]; errors[v.id] = "the bot didn't receive it. Hold Accept again.";
+      }
+    }
     save(sent);
     const now = Date.now();
     const pending = (a.pending || []).filter(p => !Object.values(sent).some(s => s.id === p.id) && !(p.expires && ms(p.expires) < now));

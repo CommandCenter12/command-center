@@ -25,7 +25,9 @@ const safeUrl = u => { try { const x = new URL(String(u || ''), 'https://invalid
 const safeImg = u => { const v = String(u || ''); return /^assets\/[\w/.-]+\.(png|jpe?g|webp|svg)$/.test(v) || /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v) || /^blob:https?:\/\//.test(v) || /^https:\/\/[^\s"'<>]+$/.test(v) ? v : ''; };
 /* cc-sec-helpers:end */
 const lsGet = (k, fb) => { try { const v = localStorage.getItem(k); return v == null ? fb : JSON.parse(v); } catch { return fb; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } scheduleSync(); };
+// Only keys that are part of the saved copy trigger a save (cc.syncSeen etc. used to start an endless save loop).
+const SAVED_KEYS = new Set([LS.apps, LS.hidden, LS.todo, LS.actions, LS.notes, LS.theme, LS.previews, 'cc.printer']);
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } if (SAVED_KEYS.has(k)) scheduleSync(); };
 const rand = n => crypto.getRandomValues(new Uint8Array(n));
 const hex = u8 => Array.from(u8, b => b.toString(16).padStart(2, '0')).join('');
 const unhex = s => new Uint8Array((s.match(/../g) || []).map(h => parseInt(h, 16)));
@@ -1274,7 +1276,9 @@ window.ccSendBotAnswer = async ans => {
   if (!state.key) throw new Error('unlock first');
   const { owner, repo } = syncRepo(); const at = new Date().toISOString();
   const name = `answers/${String(ans.nonce).replace(/[^\w-]/g, '')}-${ans.answer === 'yes' ? 'yes' : 'no'}-${Date.now()}.enc`;
-  const bytes = await sealState({ nonce: ans.nonce, id: ans.id, answer: ans.answer === 'yes' ? 'yes' : 'no', at, source: 'cc' });
+  // The file holds the sealed bytes as base64 TEXT: GitHub can mistake a small binary file for UTF-16 and rewrite it.
+  const sealed = bytesToB64(await sealState({ nonce: ans.nonce, id: ans.id, answer: ans.answer === 'yes' ? 'yes' : 'no', at, source: 'cc' }));
+  const bytes = enc.encode('CCB64:' + sealed + '\n');
   const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${name}`, { method: 'PUT',
     headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
     body: JSON.stringify({ message: 'Bot answer', content: bytesToB64(bytes), branch: 'bot-inbox' }) });
