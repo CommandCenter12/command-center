@@ -1275,9 +1275,10 @@ window.ccSendBotAnswer = async ans => {
   const tok = lsGet(SYNC.token, ''); if (!tok) throw new Error('add your GitHub token in Settings first (the same one that saves your to-dos)');
   if (!state.key) throw new Error('unlock first');
   const { owner, repo } = syncRepo(); const at = new Date().toISOString();
-  const name = `answers/${String(ans.nonce).replace(/[^\w-]/g, '')}-${ans.answer === 'yes' ? 'yes' : 'no'}-${Date.now()}.enc`;
+  const kind = ans.answer === 'yes' ? 'yes' : ans.answer === 'edit' ? 'edit' : 'no';
+  const name = `answers/${String(ans.nonce).replace(/[^\w-]/g, '')}-${kind}-${Date.now()}.enc`;
   // The file holds the sealed bytes as base64 TEXT: GitHub can mistake a small binary file for UTF-16 and rewrite it.
-  const sealed = bytesToB64(await sealState({ nonce: ans.nonce, id: ans.id, answer: ans.answer === 'yes' ? 'yes' : 'no', at, source: 'cc' }));
+  const sealed = bytesToB64(await sealState({ nonce: ans.nonce, id: ans.id, answer: kind, at, source: 'cc', ...(kind === 'edit' ? { edit: ans.edit } : {}) }));
   const bytes = enc.encode('CCB64:' + sealed + '\n');
   const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${name}`, { method: 'PUT',
     headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },

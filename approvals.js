@@ -74,13 +74,59 @@
         const status = h.waiting ? 'sent, waiting for the bot' : [h.state, h.source === 'cc' ? 'from Command Center' : h.source === 'phone' ? 'from phone' : ''].filter(Boolean).join(' · ');
         const undo = h.can_undo && h.undo_decision && h.nonce && !Object.values(sent).some(s => s.id === h.id)
           ? `<button type="button" class="pill ap-undo" data-act="${esc(h.undo_decision)}" data-id="${esc(h.id)}" data-undo="1" data-hold>${h.undo_decision === 'no' ? 'Hold to undo (change to No)' : 'Hold to undo (change to Yes)'}</button>` : '';
-        return `<div class="ap-item past">${errors[h.id] ? `<div class="ap-err" role="alert">Couldn't send: ${esc(errors[h.id])}</div>` : ''}${row(h, `<div class="ap-when"><span class="tag ${none ? 'gray' : yes ? 'green' : 'red'}">${none ? 'No answer' : yes ? 'Accepted' : 'Declined'}</span> ${esc(time(h.decided_at || h.created))} · ${esc(status)}</div>`)}${undo ? `<div class="ap-btns">${undo}</div>` : ''}</div>`;
+        const editable = practice && h.nonce && !h.waiting && h.ticker;
+        const ed = editable ? editForm(h) : '';
+        const btns = [undo, editable ? `<button type="button" class="pill ap-edit-open" data-id="${esc(h.id)}">Edit order</button>` : ''].filter(Boolean).join('');
+        return `<div class="ap-item past" data-id="${esc(h.id)}">${errors[h.id] ? `<div class="ap-err" role="alert">Couldn't send: ${esc(errors[h.id])}</div>` : ''}${row(h, `<div class="ap-when"><span class="tag ${none ? 'gray' : yes ? 'green' : 'red'}">${none ? 'No answer' : yes ? 'Accepted' : 'Declined'}</span> ${esc(time(h.decided_at || h.created))} · ${esc(status)}</div>`)}${btns ? `<div class="ap-btns">${btns}</div>` : ''}${ed}</div>`;
       }).join('')}</details>
       <p class="ap-note">${practice ? 'Practice mode: Accept makes a simulated trade. Nothing is sent to Robinhood.' : 'Real money: Accept places the order in your MCP account with the bot\'s usual checks.'}</p>`;
+    el.querySelectorAll('.ap-edit-open').forEach(b => b.addEventListener('click', () => {
+      const f = el.querySelector(`.ap-edit[data-id="${CSS.escape(b.dataset.id)}"]`); if (!f) return;
+      f.hidden = !f.hidden; b.textContent = f.hidden ? 'Edit order' : 'Close';
+      if (!f.hidden) f.querySelector('.ap-side').focus();
+    }));
+    el.querySelectorAll('.ap-edit').forEach(f => {
+      const sideSel = f.querySelector('.ap-side'), go = f.querySelector('.ap-edit-send');
+      const label = () => { go.textContent = `Hold to send ${sideSel.value === 'sell' ? 'sell' : 'buy'} order`; go.classList.toggle('ap-no', sideSel.value === 'sell'); go.classList.toggle('ap-yes', sideSel.value !== 'sell'); };
+      sideSel.addEventListener('change', label); label();
+      if (window.UIFX) window.UIFX.hold(go, () => sendEdit(f, a), { ms: 900 }); else go.addEventListener('click', () => sendEdit(f, a));
+    });
     el.querySelectorAll('[data-act]').forEach(b => {
       if (b.hasAttribute('data-hold') && window.UIFX) window.UIFX.hold(b, () => act(b, a), { ms: 900 });   // money: press and hold
       else b.addEventListener('click', () => act(b, a));
     });
+  }
+
+  // Past order -> change it (for example buy -> sell) and send it to the bot as a new practice order.
+  function editForm(h) {
+    const side = (h.side || 'buy').toLowerCase();
+    return `<div class="ap-edit" data-id="${esc(h.id)}" hidden>
+      <label>Side <select class="ap-side"><option value="sell" ${side === 'buy' ? 'selected' : ''}>Sell</option><option value="buy" ${side === 'buy' ? '' : 'selected'}>Buy</option></select></label>
+      <label>Shares <input class="ap-qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(h.qty || 1)}"></label>
+      <label>Limit $ <input class="ap-limit" type="number" min="0.01" step="0.01" inputmode="decimal" value="${esc(h.limit ?? '')}"></label>
+      <button type="button" class="pill ap-edit-send" data-magnetic>Hold to send</button>
+      <p class="ap-note">Sends a new practice order for ${esc(h.ticker)} with these details. The bot runs its usual checks and confirms on your phone.</p>
+    </div>`;
+  }
+
+  async function sendEdit(f, a) {
+    const id = f.dataset.id, btn = f.querySelector('.ap-edit-send');
+    const item = (a.history || []).find(x => String(x.id) === id);
+    if (!item) return;
+    const side = f.querySelector('.ap-side').value === 'buy' ? 'buy' : 'sell';
+    const qty = Math.floor(+f.querySelector('.ap-qty').value), limit = Math.round(+f.querySelector('.ap-limit').value * 100) / 100;
+    delete errors[id];
+    if (!(qty >= 1) || !(limit > 0)) { errors[id] = 'enter at least 1 share and a limit price above $0.'; rerender(); return; }
+    btn.disabled = true;
+    try {
+      if (!item.nonce) throw new Error('This order is too old to change here.');
+      if (!window.ccSendBotAnswer) throw new Error('Reload the page and try again.');
+      await window.ccSendBotAnswer({ nonce: item.nonce, id: item.id, answer: 'edit', edit: { side, qty, limit, ticker: item.ticker } });
+      if (window.toast) window.toast(`Sent: ${side} ${qty} ${item.ticker} at $${limit.toFixed(2)} (practice). The bot confirms on your phone in about 30 seconds.`);
+      f.hidden = true; btn.disabled = false; rerender();
+    } catch (e) {
+      btn.disabled = false; errors[id] = e.message; rerender();
+    }
   }
 
   async function act(btn, a) {

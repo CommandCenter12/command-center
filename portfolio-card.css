@@ -113,3 +113,12 @@ ul.rules li span{font-size:.85em;opacity:.75}
 @media (prefers-reduced-motion: reduce) { .ofx-menu, .ofx-item, [data-magnetic] { transition: none; } .todo-list li.melting, .hold-btn.held, .trash.liquid .liquid-wave { animation: none; } }
 
 :root[data-theme="dark"] .ofx-menu { background: rgba(36,38,44,.94); color: #f2f4f8; }
+
+/* Bot orders: edit a past order (e.g. buy -> sell) */
+.ap-edit { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin-top: 8px; padding: 10px; border-radius: 10px; background: rgba(0,0,0,.04); }
+.ap-edit[hidden] { display: none; }
+.ap-edit label { display: flex; flex-direction: column; font-size: 12px; gap: 3px; }
+.ap-edit select, .ap-edit input { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid rgba(0,0,0,.15); background: #fff; color: inherit; width: 7.5em; }
+:root[data-theme="dark"] .ap-edit { background: rgba(255,255,255,.06); }
+:root[data-theme="dark"] .ap-edit select, :root[data-theme="dark"] .ap-edit input { background: #24262c; border-color: rgba(255,255,255,.15); }
+.ap-edit .ap-note { flex-basis: 100%; margin: 0; }
