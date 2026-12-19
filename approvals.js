@@ -12,7 +12,8 @@
   const time = t => { const d = new Date(ms(t)); return isNaN(d) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
   const load = () => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch { return {}; } };
   const save = o => { try { localStorage.setItem(LS_KEY, JSON.stringify(o)); } catch { /* private mode */ } };
-  let last = { el: null, tb: null };
+  const views = new Set();   // every place the box is shown (front page and the Portfolio window)
+  const rerender = () => views.forEach(v => { if (v.isConnected) render(v, v._apTb); else views.delete(v); });
 
   // What this browser sent and the bot hasn't reported back yet (kept 2 days).
   function sentMap() {
@@ -44,7 +45,7 @@
 
   function render(el, tb) {
     if (!el) return;
-    last = { el, tb };
+    el._apTb = tb; views.add(el);
     const a = (tb && tb.approvals) || null;
     if (!a) { el.hidden = true; el.innerHTML = ''; return; }
     const sent = sentMap();
@@ -87,7 +88,7 @@
       await send(a.reply, item, decision);
       const o = sentMap(); o[id + ':' + decision] = { id, decision, at: Date.now(), item: { nonce: item.nonce, ticker: item.ticker, side: item.side, qty: item.qty, limit: item.limit, stop: item.stop, target: item.target } }; save(o);
       if (window.toast) window.toast(`${decision === 'yes' ? 'Accepted' : 'Declined'} ${item.ticker}. The bot will confirm on your phone.`);
-      render(last.el, last.tb);
+      rerender();
     } catch (e) {
       btn.disabled = false;
       if (window.toast) window.toast('Could not send: ' + e.message); else console.warn('Could not send', e);

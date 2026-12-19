@@ -723,6 +723,7 @@ function renderStocks() {
   const asof = [s.as_of, tb && tb.portfolio_synced_at, liveStatus && liveStatus.updated_at].filter(Boolean).sort().pop();
   $('#stocks-asof').textContent = asof ? 'As of ' + relTime(asof) : '';
   $('#pane-overview').innerHTML = `
+    <section class="approvals ap-inline" id="bot-approvals-modal" hidden></section>
     <div id="bot-portfolio"></div>
     ${rhAccountHtml(sum, s)}
     <div class="ov-grid">
@@ -730,6 +731,7 @@ function renderStocks() {
       <div class="box">${rulesHtml(tb)}</div>
     </div>
     <p class="disclaimer">Paper trading until the go-live check passes. Signals are mechanical, not investment advice.</p>`;
+  if (window.BotApprovals) window.BotApprovals.render($('#bot-approvals-modal'), tb);
   if (window.BotPortfolio) window.BotPortfolio.render($('#bot-portfolio'), tb, spyData());
   renderHoldings();
 }

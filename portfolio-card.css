@@ -70,3 +70,5 @@ ul.rules li span{font-size:.85em;opacity:.75}
 .ap-no { background: rgba(255,69,58,.16); color: #ff453a; }
 .ap-past summary { cursor: pointer; font-size: 13px; opacity: .75; margin: 8px 0; }
 .ap-note, .ap-empty { font-size: 12px; opacity: .65; margin: 8px 0 0; }
+.ap-inline { display: block; background: var(--glass, rgba(255,255,255,.06)); border: 1px solid var(--border, rgba(255,255,255,.14)); border-radius: var(--radius-sm, 14px); padding: 14px 16px; margin-bottom: 14px; }
+.ap-inline[hidden] { display: none; }
