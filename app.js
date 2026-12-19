@@ -464,23 +464,32 @@ function allTodos() {
 function renderTodo() {
   const todos = allTodos(); const open = todos.filter(t => !t.done).length;
   $('#todo-count').textContent = `${open} open`;
-  $('#todo-list').innerHTML = todos.length ? todos.map(t => {
+  $('#todo-list').innerHTML = todos.length ? todos.map((t, ti) => {
     const due = t.dueDate ? `<span class="${dayDiff(t.dueDate) < 0 && !t.done ? 'down' : ''}">${esc(relDay(t.dueDate))}</span>` : '';
     const sub = [t.course, due].filter(Boolean).join(' · ');
     const flag = t.priority === 'high' ? '<span class="flag" title="High priority">🚩</span>' : '';
     const guide = !t.done && guideFor(t.id, t) ? `<button type="button" class="pill tiny" data-guide="${esc(t.id)}">📘 Show study guide</button>` : '';
-    return `<li class="${t.done ? 'done' : ''}" data-id="${esc(t.id)}"><button type="button" class="check ${t.done ? 'on' : ''}" aria-label="Toggle done">${t.done ? '✓' : ''}</button><div class="body"><div class="title">${esc(t.title)} ${flag}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="acts">${guide}<button type="button" class="cross" aria-label="Cross out" title="Cross out">✕</button><button type="button" class="trash" aria-label="Delete this and its study guide" title="Delete this and its study guide">🗑</button></div></li>`;
+    return `<li class="${t.done ? 'done' : ''}" data-id="${esc(t.id)}"><button type="button" class="check ${t.done ? 'on' : ''}" aria-label="Toggle done">${t.done ? '✓' : ''}</button><div class="body"><div class="title">${esc(t.title)} ${flag}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="acts">${guide}<button type="button" class="cross" aria-label="Cross out" title="Cross out">✕</button><button type="button" class="trash liquid" aria-label="Delete this and its study guide" title="Hold to delete this and its study guide"><svg class="can" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><defs><clipPath id="cc-can-${ti}"><path d="M6.5 8h11l-1 12.2a1.6 1.6 0 0 1-1.6 1.3H9.1a1.6 1.6 0 0 1-1.6-1.3z"/></clipPath></defs><g clip-path="url(#cc-can-${ti})"><path class="liquid-wave" d="M0 0h48v40H0z"/></g><path d="M6.5 8h11l-1 12.2a1.6 1.6 0 0 1-1.6 1.3H9.1a1.6 1.6 0 0 1-1.6-1.3zM4.5 6h15M10 6V4.6c0-.6.4-1 1-1h2c.6 0 1 .4 1 1V6M10.3 11.5v6.5M13.7 11.5v6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></li>`;
   }).join('') : '<li class="empty">No reminders yet.</li>';
+  bindTrash();
 }
 $('#todo-list').addEventListener('click', e => {
   const li = e.target.closest('li[data-id]'); if (!li) return;
   const id = li.dataset.id; const ts = todoState();
   if (e.target.closest('.check')) { if (ts.done[id]) delete ts.done[id]; else ts.done[id] = Date.now(); lsSet(LS.todo, ts); renderTodo(); renderImportant(); renderBriefing(); }
   else if (e.target.closest('.cross')) { ts.done[id] = Date.now(); lsSet(LS.todo, ts); renderTodo(); renderImportant(); renderBriefing(); }
-  else if (e.target.closest('.trash')) { deleteTodoAndGuide(id); }
+  // .trash is press-and-hold (liquid fills the can), wired in bindTrash()
 });
-function deleteTodoAndGuide(id) {
-  if (!confirm('Delete this and its study guide? This cannot be undone.')) return;
+function bindTrash() {
+  if (!window.UIFX) return;
+  $$('#todo-list .trash.liquid').forEach(b => window.UIFX.hold(b, () => {
+    const li = b.closest('li[data-id]'); if (!li) return;
+    li.classList.add('melting');                       // the row drips away, then it's gone
+    return new Promise(res => setTimeout(() => { deleteTodoAndGuide(li.dataset.id, true); res(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420));
+  }, { ms: 1100 }));
+}
+function deleteTodoAndGuide(id, held) {
+  if (!held && !confirm('Delete this and its study guide? This cannot be undone.')) return;
   const ts = todoState(); ts.removed[id] = true; ts.custom = ts.custom.filter(c => c.id !== id); lsSet(LS.todo, ts);
   if (state.data) {
     const before = (state.data.study_guides || []).length;
@@ -1059,6 +1068,13 @@ $('#goal-body').addEventListener('click', e => { if (e.target.closest('#pt-open'
 /* ---------------------------------------------------------------- settings */
 function openSettings() { openSheet($('#sheet-settings')); renderSettings(); }
 $('#btn-settings').addEventListener('click', openSettings);
+$('#btn-menu').addEventListener('click', e => window.UIFX && window.UIFX.menu(e.currentTarget, [
+  { icon: '📈', label: 'Portfolio', run: () => { const c = document.querySelector('[data-cmd="Open portfolio"]'); if (c) c.click(); } },
+  { icon: '🌓', label: 'Light / dark', run: () => $('#btn-theme').click() },
+  { icon: '⚙️', label: 'Settings', run: () => openSettings() },
+  '-',
+  { icon: '🔒', label: 'Lock now', danger: true, run: () => $('#btn-lock').click() },
+]));
 function renderSettings() {
   applyTheme(); const pc = printerCfg(); $('#printer-ip').value = pc.ip || ''; $('#printer-check').value = pc.check || ''; $('#printer-filament').value = pc.filament || '';
   $('#set-previews').checked = previewsOn();

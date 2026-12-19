@@ -12,6 +12,7 @@
   const time = t => { const d = new Date(ms(t)); return isNaN(d) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
   const load = () => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch { return {}; } };
   const save = o => { try { localStorage.setItem(LS_KEY, JSON.stringify(o)); } catch { /* private mode */ } };
+  const errors = {};          // id -> last send error, shown in the box until the next try
   const views = new Set();   // every place the box is shown (front page and the Portfolio window)
   const rerender = () => views.forEach(v => { if (v.isConnected) render(v, v._apTb); else views.delete(v); });
 
@@ -58,33 +59,36 @@
         <span class="ap-mode ${practice ? 'practice' : 'live'}">${practice ? 'Practice' : 'Real money'}</span></div>
       <div class="ap-k">Pending</div>
       ${pending.length ? pending.map(p => `<div class="ap-item" data-id="${esc(p.id)}">${row(p, `<div class="ap-when">Proposed ${esc(time(p.created))}${p.expires ? ` · expires ${esc(time(p.expires))}` : ''}</div>`)}
-        <div class="ap-btns"><button type="button" class="pill ap-yes" data-act="yes" data-id="${esc(p.id)}">Accept</button>
-        <button type="button" class="pill ap-no" data-act="no" data-id="${esc(p.id)}">Decline</button></div></div>`).join('')
+        <div class="ap-btns"><button type="button" class="pill ap-yes" data-act="yes" data-hold data-magnetic data-id="${esc(p.id)}">Hold to accept</button>
+        <button type="button" class="pill ap-no" data-act="no" data-id="${esc(p.id)}">Decline</button></div>${errors[p.id] ? `<div class="ap-err" role="alert">Couldn't send: ${esc(errors[p.id])}</div>` : ''}</div>`).join('')
         : '<p class="muted ap-empty">No orders waiting. New proposals show here and on your phone.</p>'}
       <details class="ap-past" ${past.length ? '' : 'hidden'}><summary>Past orders (${past.length})</summary>
       ${past.map(h => {
         const yes = h.decision === 'yes', none = !h.decision;
         const status = h.waiting ? 'sent, waiting for the bot' : [h.state, h.source === 'cc' ? 'from Command Center' : h.source === 'phone' ? 'from phone' : ''].filter(Boolean).join(' · ');
         const undo = h.can_undo && h.undo_decision && h.nonce && !Object.values(sent).some(s => s.id === h.id)
-          ? `<button type="button" class="pill ap-undo" data-act="${esc(h.undo_decision)}" data-id="${esc(h.id)}" data-undo="1">${h.undo_decision === 'no' ? 'Undo (change to No)' : 'Undo (change to Yes)'}</button>` : '';
-        return `<div class="ap-item past">${row(h, `<div class="ap-when"><span class="tag ${none ? 'gray' : yes ? 'green' : 'red'}">${none ? 'No answer' : yes ? 'Accepted' : 'Declined'}</span> ${esc(time(h.decided_at || h.created))} · ${esc(status)}</div>`)}${undo ? `<div class="ap-btns">${undo}</div>` : ''}</div>`;
+          ? `<button type="button" class="pill ap-undo" data-act="${esc(h.undo_decision)}" data-id="${esc(h.id)}" data-undo="1" data-hold>${h.undo_decision === 'no' ? 'Hold to undo (change to No)' : 'Hold to undo (change to Yes)'}</button>` : '';
+        return `<div class="ap-item past">${errors[h.id] ? `<div class="ap-err" role="alert">Couldn't send: ${esc(errors[h.id])}</div>` : ''}${row(h, `<div class="ap-when"><span class="tag ${none ? 'gray' : yes ? 'green' : 'red'}">${none ? 'No answer' : yes ? 'Accepted' : 'Declined'}</span> ${esc(time(h.decided_at || h.created))} · ${esc(status)}</div>`)}${undo ? `<div class="ap-btns">${undo}</div>` : ''}</div>`;
       }).join('')}</details>
       <p class="ap-note">${practice ? 'Practice mode: Accept makes a simulated trade. Nothing is sent to Robinhood.' : 'Real money: Accept places the order in your MCP account with the bot\'s usual checks.'}</p>`;
-    el.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => act(b, a)));
+    el.querySelectorAll('[data-act]').forEach(b => {
+      if (b.hasAttribute('data-hold') && window.UIFX) window.UIFX.hold(b, () => act(b, a), { ms: 900 });   // money: press and hold
+      else b.addEventListener('click', () => act(b, a));
+    });
   }
 
   async function act(btn, a) {
     const id = btn.dataset.id, decision = btn.dataset.act;
     const item = (a.pending || []).concat(a.history || []).find(x => String(x.id) === id);
     if (!item) return;
-    btn.disabled = true;
+    btn.disabled = true; delete errors[id];
     try {
       await send(a.reply, item, decision);
       const o = sentMap(); o[id + ':' + decision] = { id, decision, at: Date.now(), item: { nonce: item.nonce, ticker: item.ticker, side: item.side, qty: item.qty, limit: item.limit, stop: item.stop, target: item.target } }; save(o);
       if (window.toast) window.toast(`${decision === 'yes' ? 'Accepted' : 'Declined'} ${item.ticker}. The bot confirms on your phone in about 30 seconds.`);
       rerender();
     } catch (e) {
-      btn.disabled = false;
+      btn.disabled = false; errors[id] = e.message; rerender();
       if (window.toast) window.toast('Could not send: ' + e.message); else console.warn('Could not send', e);
     }
   }
