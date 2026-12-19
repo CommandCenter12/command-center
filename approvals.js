@@ -12,6 +12,8 @@
   const time = t => { const d = new Date(ms(t)); return isNaN(d) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
   const load = () => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch { return {}; } };
   const save = o => { try { localStorage.setItem(LS_KEY, JSON.stringify(o)); } catch { /* private mode */ } };
+  // #toast is also an element id, so window.toast can be that element: only call it if it's a function.
+  const say = m => { const f = window.ccToast || window.toast; if (typeof f === 'function') { try { f(m); } catch { /* ignore */ } } else console.info(m); };
   const errors = {};          // id -> last send error, shown in the box until the next try
   const views = new Set();   // every place the box is shown (front page and the Portfolio window)
   const rerender = () => views.forEach(v => { if (v.isConnected) render(v, v._apTb); else views.delete(v); });
@@ -122,7 +124,7 @@
       if (!item.nonce) throw new Error('This order is too old to change here.');
       if (!window.ccSendBotAnswer) throw new Error('Reload the page and try again.');
       await window.ccSendBotAnswer({ nonce: item.nonce, id: item.id, answer: 'edit', edit: { side, qty, limit, ticker: item.ticker } });
-      if (window.toast) window.toast(`Sent: ${side} ${qty} ${item.ticker} at $${limit.toFixed(2)} (practice). The bot confirms on your phone in about 30 seconds.`);
+      say(`Sent: ${side} ${qty} ${item.ticker} at $${limit.toFixed(2)} (practice). The bot confirms on your phone in about 30 seconds.`);
       f.hidden = true; btn.disabled = false; rerender();
     } catch (e) {
       btn.disabled = false; errors[id] = e.message; rerender();
@@ -137,11 +139,11 @@
     try {
       await send(a.reply, item, decision);
       const o = sentMap(); o[id + ':' + decision] = { id, decision, at: Date.now(), item: { nonce: item.nonce, ticker: item.ticker, side: item.side, qty: item.qty, limit: item.limit, stop: item.stop, target: item.target } }; save(o);
-      if (window.toast) window.toast(`${decision === 'yes' ? 'Accepted' : 'Declined'} ${item.ticker}. The bot confirms on your phone in about 30 seconds.`);
+      say(`${decision === 'yes' ? 'Accepted' : 'Declined'} ${item.ticker}. The bot confirms on your phone in about 30 seconds.`);
       rerender();
     } catch (e) {
       btn.disabled = false; errors[id] = e.message; rerender();
-      if (window.toast) window.toast('Could not send: ' + e.message); else console.warn('Could not send', e);
+      say('Could not send: ' + e.message);
     }
   }
 
