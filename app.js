@@ -813,7 +813,8 @@ async function loadLive() {
   try { const r = await fetch(base + 'status.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) liveStatus = await r.json(); } catch { /* offline */ }
   try {
     const r = await fetch(base + 'bot.enc?t=' + Date.now(), { cache: 'no-store' });
-    if (r.ok) { const buf = await r.arrayBuffer(); const { salt } = parseEnc(buf); const key = await keyForSalt(salt); liveBot = JSON.parse(dec.decode(await decryptBuf(buf, key))); }
+    if (r.ok) { const buf = await r.arrayBuffer(); const { salt } = parseEnc(buf); const key = await keyForSalt(salt); const prev = liveBot; liveBot = JSON.parse(dec.decode(await decryptBuf(buf, key)));
+      if (JSON.stringify((prev && prev.screenshots) || []) !== JSON.stringify(liveBot.screenshots || [])) state.shotsLoaded = false; }
   } catch { /* not published yet, or other key */ }
   if (state.unlocked) { renderApprovals(); renderBriefing(); renderImportant(); if ($('#sheet-stocks').classList.contains('open')) renderStocks(); }
 }
@@ -829,9 +830,16 @@ $('#pane-holdings').addEventListener('change', e => {
 $('#pane-holdings').addEventListener('input', e => { if (e.target.matches('[data-note]')) { const o = lsGet(LS.notes, {}); o[e.target.dataset.note] = e.target.value; lsSet(LS.notes, o); } });
 
 async function loadScreenshots() {
-  const pane = $('#pane-shots'); const list = (state.data && state.data.stocks && state.data.stocks.screenshots) || [];
+  const pane = $('#pane-shots');
+  // Screenshots come from the Mac mini (bot.enc -> screenshots, files on the "status" branch) when it has newer ones,
+  // otherwise from the daily site data.
+  const fromSite = (state.data && state.data.stocks && state.data.stocks.screenshots) || [];
+  const tbs = (liveBot && liveBot.screenshots) || [];
+  const newest = l => l.map(x => x.taken_at || '').sort().pop() || '';
+  const { owner, repo } = syncRepo(); const statusBase = `https://raw.githubusercontent.com/${owner}/${repo}/status/`;
+  const list = tbs.length && newest(tbs) >= newest(fromSite) ? tbs.map(x => ({ ...x, file: /^https:/.test(x.file) ? x.file : statusBase + String(x.file).replace(/^\/+/, '') + '?t=' + encodeURIComponent(x.taken_at || '') })) : fromSite;
   if (state.shotsLoaded) return;
-  if (!list.length) { pane.innerHTML = '<p class="muted">No Robinhood screenshots yet. Sign in to Robinhood in the built-in browser once, then run /morning-sync — Claude captures the portfolio, chart and holdings and encrypts them before publishing.</p>'; return; }
+  if (!list.length) { pane.innerHTML = '<p class="muted">No Robinhood screenshots yet. The Mac mini takes them every 30 minutes once you have signed in to Robinhood there one time.</p>'; return; }
   pane.innerHTML = `<div class="shots">${list.map((s, i) => `<figure class="shot" data-i="${i}"><img alt="${esc(s.label || 'Screenshot')}" id="shot-${i}"><figcaption class="cap"><b>${esc(s.label || s.file)}</b><span>${s.taken_at ? esc(relTime(s.taken_at)) : ''}</span></figcaption></figure>`).join('')}</div>`;
   state.shotsLoaded = true;
   for (const [i, s] of list.entries()) {
