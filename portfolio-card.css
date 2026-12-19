@@ -122,3 +122,47 @@ ul.rules li span{font-size:.85em;opacity:.75}
 :root[data-theme="dark"] .ap-edit { background: rgba(255,255,255,.06); }
 :root[data-theme="dark"] .ap-edit select, :root[data-theme="dark"] .ap-edit input { background: #24262c; border-color: rgba(255,255,255,.15); }
 .ap-edit .ap-note { flex-basis: 100%; margin: 0; }
+
+/* 2026-12-19: bigger delete (trash) button on to-dos */
+.todo-list .trash.liquid { width: 40px; height: 40px; border-radius: 11px; }
+.todo-list .trash.liquid svg.can { width: 22px; height: 22px; }
+
+/* 2026-12-19: Dark mode (Settings > Appearance > Dark, or Auto when the Mac is in dark mode) */
+:root[data-theme="dark"] {
+  --bg: #0f1720; --text: #e8eef3; --ink: #e8eef3; --muted: #9aabb6; --border: #2a3a47; --sep: #23313c; --field: #18232d;
+  --glass: #16212b; --glass-hi: #1c2934; --glass-strong: #16212b; --lgray: #0f1720; --lgray-2: #22303b; --lblue-2: #1b2b38;
+  --teal: #5cc3d9; --teal-2: #5aa9e0; --lblue: #5aa9e0; --accent: #5cc3d9;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 22px rgba(0,0,0,.35);
+  color-scheme: dark;
+}
+:root[data-theme="dark"], :root[data-theme="dark"] html { background: #0f1720; }
+:root[data-theme="dark"] body {
+  color: var(--text);
+  background:
+    radial-gradient(1200px 600px at -10% -10%, rgba(40, 90, 130, .35) 0%, rgba(40, 90, 130, 0) 60%),
+    radial-gradient(900px 520px at 110% 8%, rgba(30, 70, 110, .35) 0%, rgba(30, 70, 110, 0) 60%),
+    linear-gradient(180deg, #0e1620 0%, #111c26 50%, #0d151e 100%);
+  background-attachment: fixed;
+}
+:root[data-theme="dark"] .glass, :root[data-theme="dark"] .widget, :root[data-theme="dark"] .briefing,
+:root[data-theme="dark"] .printer, :root[data-theme="dark"] .goal-widget, :root[data-theme="dark"] .goal-box,
+:root[data-theme="dark"] .box, :root[data-theme="dark"] .stat, :root[data-theme="dark"] .chart,
+:root[data-theme="dark"] .sheet-panel, :root[data-theme="dark"] .preview, :root[data-theme="dark"] .lock-card,
+:root[data-theme="dark"] .cmdbar, :root[data-theme="dark"] .cal-badge {
+  background: #16212b; border-color: #2a3a47; color: var(--text); box-shadow: 0 6px 24px rgba(0,0,0,.35);
+}
+:root[data-theme="dark"] .widget { border-top-color: #2f6f8a; }
+:root[data-theme="dark"] .pill, :root[data-theme="dark"] .chip, :root[data-theme="dark"] .icon-btn,
+:root[data-theme="dark"] .fold, :root[data-theme="dark"] .bio-btn, :root[data-theme="dark"] .tab.active,
+:root[data-theme="dark"] .seg button.active, :root[data-theme="dark"] .lock-or span {
+  background: #1c2934; border-color: #2f404d; color: var(--text);
+}
+:root[data-theme="dark"] .pill.accent { background: #2f8fb0; border-color: #2f8fb0; color: #fff; }
+:root[data-theme="dark"] .dock { background: rgba(22, 33, 43, .85); border-color: #2a3a47; }
+:root[data-theme="dark"] input, :root[data-theme="dark"] select, :root[data-theme="dark"] textarea {
+  background: #18232d; color: var(--text); border-color: #2f404d;
+}
+:root[data-theme="dark"] .greeting h1, :root[data-theme="dark"] .cmdbar input, :root[data-theme="dark"] .list .title,
+:root[data-theme="dark"] h1, :root[data-theme="dark"] h2, :root[data-theme="dark"] h3 { color: var(--text); }
+:root[data-theme="dark"] .subline, :root[data-theme="dark"] .muted, :root[data-theme="dark"] .list .sub { color: var(--muted); }
+:root[data-theme="dark"] .tag.green, :root[data-theme="dark"] .tag.purple { background: #1d3340; }

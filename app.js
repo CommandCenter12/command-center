@@ -341,7 +341,7 @@ $('#btn-lock').addEventListener('click', () => lockNow());
 const mqLight = matchMedia('(prefers-color-scheme: light)');
 function applyTheme() {
   const pref = lsGet(LS.theme, 'auto');
-  const t = 'light';
+  const t = pref === 'dark' || pref === 'light' ? pref : (mqLight.matches ? 'light' : 'dark');
   document.documentElement.setAttribute('data-theme', t);
   $$('#theme-seg button').forEach(b => b.classList.toggle('active', b.dataset.theme === pref));
 }
@@ -471,7 +471,7 @@ function renderTodo() {
     const sub = [t.course, due].filter(Boolean).join(' · ');
     const flag = t.priority === 'high' ? '<span class="flag" title="High priority">🚩</span>' : '';
     const guide = !t.done && guideFor(t.id, t) ? `<button type="button" class="pill tiny" data-guide="${esc(t.id)}">📘 Show study guide</button>` : '';
-    return `<li class="${t.done ? 'done' : ''}" data-id="${esc(t.id)}"><button type="button" class="check ${t.done ? 'on' : ''}" aria-label="Toggle done">${t.done ? '✓' : ''}</button><div class="body"><div class="title">${esc(t.title)} ${flag}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="acts">${guide}<button type="button" class="cross" aria-label="Cross out" title="Cross out">✕</button><button type="button" class="trash liquid" aria-label="Delete this and its study guide" title="Hold to delete this and its study guide"><svg class="can" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><defs><clipPath id="cc-can-${ti}"><path d="M6.5 8h11l-1 12.2a1.6 1.6 0 0 1-1.6 1.3H9.1a1.6 1.6 0 0 1-1.6-1.3z"/></clipPath></defs><g clip-path="url(#cc-can-${ti})"><path class="liquid-wave" d="M0 0h48v40H0z"/></g><path d="M6.5 8h11l-1 12.2a1.6 1.6 0 0 1-1.6 1.3H9.1a1.6 1.6 0 0 1-1.6-1.3zM4.5 6h15M10 6V4.6c0-.6.4-1 1-1h2c.6 0 1 .4 1 1V6M10.3 11.5v6.5M13.7 11.5v6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></li>`;
+    return `<li class="${t.done ? 'done' : ''}" data-id="${esc(t.id)}"><button type="button" class="check ${t.done ? 'on' : ''}" aria-label="Toggle done">${t.done ? '✓' : ''}</button><div class="body"><div class="title">${esc(t.title)} ${flag}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="acts">${guide}<button type="button" class="cross" aria-label="Cross out" title="Cross out">✕</button><button type="button" class="trash liquid" aria-label="Delete this and its study guide" title="Hold to delete this and its study guide"><svg class="can" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><defs><clipPath id="cc-can-${ti}"><path d="M6.5 8h11l-1 12.2a1.6 1.6 0 0 1-1.6 1.3H9.1a1.6 1.6 0 0 1-1.6-1.3z"/></clipPath></defs><g clip-path="url(#cc-can-${ti})"><path class="liquid-wave" d="M0 0h48v40H0z"/></g><path d="M6.5 8h11l-1 12.2a1.6 1.6 0 0 1-1.6 1.3H9.1a1.6 1.6 0 0 1-1.6-1.3zM4.5 6h15M10 6V4.6c0-.6.4-1 1-1h2c.6 0 1 .4 1 1V6M10.3 11.5v6.5M13.7 11.5v6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></li>`;
   }).join('') : '<li class="empty">No reminders yet.</li>';
   bindTrash();
 }
@@ -520,13 +520,22 @@ function autoBriefingText() {
   const sc = (liveStatus && liveStatus.last_scan) || tb.last_scan; if (sc && sc.verdict) parts.push(`Last bot scan: ${sc.verdict}.`);
   return parts.join(' ');
 }
+const prioKey = t => String(t || '').toLowerCase().replace(/^\s*(due|today|reminder|deadline)\s*:\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const samePrio = (a, b) => { if (a === b) return true; const x = a.split(' '), y = b.split(' '); const [s1, l1] = x.length <= y.length ? [x, y] : [y, x]; return s1.length > 0 && s1.every(w => l1.includes(w)); };
 function renderBriefing() {
   const d = state.data || {}; const fresh = briefingFresh(d); const b = fresh ? (d.briefing || {}) : {};
   $('#briefing-text').textContent = b.text || autoBriefingText();
   $('#briefing-time').textContent = fresh && d.generated_at ? 'Synced ' + relTime(d.generated_at) : 'Live summary';
   const ts = todoState();
-  const auto = [...deadlineItems().filter(i => i.priority === 'high' || dayDiff(i.date) <= 7).map(i => i.course && !String(i.title).toLowerCase().includes(String(i.course).toLowerCase().split(' ')[0]) ? `${i.title} (${i.course})` : i.title), ...allTodos().filter(t => !t.done).map(t => t.title)];
-  const prios = [...new Set(((b.priorities && b.priorities.length) ? b.priorities : auto).map(String))].slice(0, 3);
+  // Only things still due today or later: an item drops off once its day is over.
+  const auto = [...deadlineItems().filter(i => i.priority === 'high' || dayDiff(i.date) <= 7).map(i => i.course && !String(i.title).toLowerCase().includes(String(i.course).toLowerCase().split(' ')[0]) ? `${i.title} (${i.course})` : i.title), ...allTodos().filter(t => !t.done && (!t.dueDate || dayDiff(t.dueDate) >= 0)).map(t => t.title)];
+  const doneTitles = allTodos().filter(t => t.done).map(t => prioKey(t.title));
+  const prios = [];
+  for (const p of ((b.priorities && b.priorities.length) ? b.priorities : auto).map(String)) {
+    const k = prioKey(p);
+    if (!k || doneTitles.includes(k) || prios.some(q => samePrio(prioKey(q), k))) continue;   // "Due: midterm (Chem)" = "midterm (Chem)"
+    prios.push(p); if (prios.length === 3) break;
+  }
   $('#brief-priorities').innerHTML = prios.length ? prios.map((p, i) => `<li><span class="tag ${i === 0 ? 'red' : i === 1 ? 'orange' : 'blue'}">${i + 1}</span><span>${esc(p)}</span></li>`).join('') : '<li class="muted">Nothing queued</li>';
   const dl = deadlineItems().filter(i => dayDiff(i.date) <= 10).slice(0, 4);
   $('#brief-deadlines').innerHTML = dl.length ? dl.map(i => `<li><span class="tag ${dayDiff(i.date) <= 1 ? 'red' : dayDiff(i.date) <= 3 ? 'orange' : 'gray'}">${esc(relDay(i.date))}</span><span>${esc(i.title)}${i.course ? ` <span class="muted">· ${esc(i.course)}</span>` : ''}</span></li>`).join('') : '<li class="muted">No deadlines in the next 10 days</li>';
@@ -957,7 +966,15 @@ function guideFor(id, item) {
   const word = c => String(c || '').toLowerCase().replace(/\b(i|ii|iii|ap|modern)\b/g, ' ').trim().split(/\s+/)[0] || '#';
   const title = String(a.title || '').toLowerCase(); const due = String(a.due || '').slice(0, 10);
   // Same guide for the To-do item and the Most Important card: by id, else by course + exam date.
-  return guides().find(g => g.assignment_id === id) || guides().find(g => g.match && g.match.due === due && (g.match.course === a.course || title.includes(word(g.match.course)))) || null;
+  const sameCourse = c => !!c && (String(c).toLowerCase() === String(a.course || '').toLowerCase() || title.includes(word(c)) || String(a.course || '').toLowerCase().includes(word(c)));
+  const ad = parseDate(a.due || a.start || a.date), near = d => { const gd = parseDate(d); return !!(ad && gd) && Math.abs(gd - ad) <= 3 * 864e5; };
+  const words = w => String(w || '').toLowerCase().match(/\b(midterm|final|exam|test|quiz|unit \d+|chapter \d+|lesson \d+)\b/g) || [];
+  const tw = words(a.title);
+  return guides().find(g => g.assignment_id === id || g.exam_id === id || g.todo_id === id)
+    || guides().find(g => g.match && g.match.due === due && sameCourse(g.match.course))
+    || guides().find(g => sameCourse((g.match && g.match.course) || g.course) && near((g.match && g.match.due) || g.due))
+    || (tw.length ? guides().find(g => sameCourse((g.match && g.match.course) || g.course) && words(g.title).some(w => tw.includes(w))) : null)
+    || null;
 }
 function requestStudyGuide(id) { const g = guideFor(id, [...((state.data && state.data.important) || []), ...((state.data && state.data.alerts) || [])].find(x => x.id === id)); if (g) openGuides(g.id); else toast('No study guide yet. The morning sync makes one before each test.'); }
 function openCommand(text, title) { $('#cmd-desc').textContent = 'This page can\'t talk to Claude directly, so copy (or share) this message and paste it to Claude. Claude will do the work and publish the result back here.'; $('#cmd-title').textContent = title || 'Send to Claude'; $('#cmd-text').textContent = text; $('#cmd-share').hidden = !navigator.share; openSheet($('#sheet-cmd')); }
