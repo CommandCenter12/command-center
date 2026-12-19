@@ -74,9 +74,9 @@
     if (!el) return;
     if (!tb || !tb.portfolio) {
       // No paper data yet: still show the card's layout (chart frame, timeframes, countdown, go-live check).
-      const start = new Date('2026-12-09T00:00:00'), end = new Date(start.getTime() + 30 * 864e5);
+      const start = new Date('2026-12-19T00:00:00'), end = new Date(start.getTime() + 30 * 864e5);
       const left = Math.min(30, Math.max(0, Math.ceil((end - Math.max(Date.now(), start.getTime())) / 864e5)));
-      const ex = (tb && tb.experiment) || { days_left: left, label: `${Date.now() < start ? 'Starts tomorrow (Dec 9)' : '30-day paper test from Dec 9'} · ends ${end.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` };
+      const ex = (tb && tb.experiment) || { days_left: left, label: `${Date.now() < start ? 'Starts Dec 19' : '30-day practice test from Dec 19'} · ends ${end.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` };
       el.innerHTML = `<div class="bp-card bp-wait" style="--bp:${GREEN}">
         <div class="bp-head"><div><div class="bp-k">Paper trading account</div><div class="bp-value">—</div>
           <div class="bp-change bp-sub">Waiting for the Mac mini's first portfolio sync</div></div>
