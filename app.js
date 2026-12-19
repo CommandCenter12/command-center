@@ -341,7 +341,7 @@ $('#btn-lock').addEventListener('click', () => lockNow());
 /* ------------------------------------------------------------------- theme */
 const mqLight = matchMedia('(prefers-color-scheme: light)');
 function applyTheme() {
-  const pref = lsGet(LS.theme, 'auto');
+  const pref = lsGet(LS.theme, 'light');   // opens light unless you pick Dark or Auto in Settings (saved)
   const t = pref === 'dark' || pref === 'light' ? pref : (mqLight.matches ? 'light' : 'dark');
   document.documentElement.setAttribute('data-theme', t);
   $$('#theme-seg button').forEach(b => b.classList.toggle('active', b.dataset.theme === pref));
