@@ -837,7 +837,7 @@ async function loadLive() {
     if (r.ok) { const buf = await r.arrayBuffer(); const { salt } = parseEnc(buf); const key = await keyForSalt(salt); const prev = liveBot; liveBot = JSON.parse(dec.decode(await decryptBuf(buf, key)));
       if (JSON.stringify((prev && prev.screenshots) || []) !== JSON.stringify(liveBot.screenshots || [])) state.shotsLoaded = false; }
   } catch { /* not published yet, or other key */ }
-  if (state.unlocked) { renderApprovals(); renderBriefing(); renderImportant(); if ($('#sheet-stocks').classList.contains('open')) renderStocks(); }
+  if (state.unlocked) { renderApprovals(); renderGoalWidget(); renderBriefing(); renderImportant(); if ($('#sheet-stocks').classList.contains('open')) renderStocks(); }
 }
 function fmtCap(n) { n = +n; if (n >= 1e12) return '$' + (n / 1e12).toFixed(2) + 'T'; if (n >= 1e9) return '$' + (n / 1e9).toFixed(1) + 'B'; if (n >= 1e6) return '$' + (n / 1e6).toFixed(0) + 'M'; return money(n, 0); }
 $('#pane-holdings').addEventListener('click', e => {
